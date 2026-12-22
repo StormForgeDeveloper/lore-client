@@ -29,10 +29,10 @@ exr = { version = "1.74", default-features = false }
 zstd = "0.14"
 # Blender 旧版压缩文件使用 gzip；关闭系统 zlib，保持桌面构建可复现且不引入额外动态库。
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
-lore = { git = "https://github.com/EpicGames/lore.git", rev = "5a7cf46c69694332c54149c14b733dbbb571ddc9" }
+lore = { path = "../../SFLore/lore" }
 # 认证变更需要调用 Lore 顶层 crate 尚未暴露的 Transport 连接失效入口；
 # 依赖必须与 `lore` 锁定到完全相同的提交，避免协议实现漂移或重复版本。
-lore-revision = { git = "https://github.com/EpicGames/lore.git", rev = "5a7cf46c69694332c54149c14b733dbbb571ddc9" }
+lore-revision = { path = "../../SFLore/lore-revision" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = [] }
@@ -60,8 +60,8 @@ zip = { version = "9.10", default-features = false, features = ["deflate"] }
 #   View/Ignore 过滤器静默地少排除路径，客户端的 Selective Sync 与 Lore 共用该过滤器。
 # 两者均为 MIT/Apache-2.0，保持原样不翻译注释。
 [patch.crates-io]
-quinn-proto = { path = "vendor/quinn-proto" }
-glob-match = { path = "vendor/glob-match" }
+quinn-proto = { path = "../../SFLore/vendor/quinn-proto" }
+glob-match = { path = "../../SFLore/vendor/glob-match" }
 
 # Windows MSVC 的单个 PDB 有体积/类型数量上限。完整 debug=2 会让 Lore 及其
 # 依赖链生成数 GB 级 PDB（例如 lore.dll.pdb），触发 link.exe LNK1140。

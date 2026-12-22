@@ -2666,8 +2666,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lore"
-version = "0.15.1-nightly"
-source = "git+https://github.com/EpicGames/lore.git?rev=5a7cf46c69694332c54149c14b733dbbb571ddc9#5a7cf46c69694332c54149c14b733dbbb571ddc9"
+version = "0.16.0"
 dependencies = [
  "bitcode",
  "bytes",
@@ -2698,8 +2697,7 @@ dependencies = [
 
 [[package]]
 name = "lore-base"
-version = "0.15.1-nightly"
-source = "git+https://github.com/EpicGames/lore.git?rev=5a7cf46c69694332c54149c14b733dbbb571ddc9#5a7cf46c69694332c54149c14b733dbbb571ddc9"
+version = "0.16.0"
 dependencies = [
  "backtrace",
  "bitcode",
@@ -2757,8 +2755,7 @@ dependencies = [
 
 [[package]]
 name = "lore-credential"
-version = "0.15.1-nightly"
-source = "git+https://github.com/EpicGames/lore.git?rev=5a7cf46c69694332c54149c14b733dbbb571ddc9#5a7cf46c69694332c54149c14b733dbbb571ddc9"
+version = "0.16.0"
 dependencies = [
  "apple-native-keyring-store",
  "base64 0.22.1",
@@ -2783,7 +2780,6 @@ dependencies = [
 [[package]]
 name = "lore-error-set"
 version = "0.1.0"
-source = "git+https://github.com/EpicGames/lore.git?rev=5a7cf46c69694332c54149c14b733dbbb571ddc9#5a7cf46c69694332c54149c14b733dbbb571ddc9"
 dependencies = [
  "lore-error-set-macro",
 ]
@@ -2791,7 +2787,6 @@ dependencies = [
 [[package]]
 name = "lore-error-set-macro"
 version = "0.1.0"
-source = "git+https://github.com/EpicGames/lore.git?rev=5a7cf46c69694332c54149c14b733dbbb571ddc9#5a7cf46c69694332c54149c14b733dbbb571ddc9"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2800,8 +2795,7 @@ dependencies = [
 
 [[package]]
 name = "lore-fuse"
-version = "0.15.1-nightly"
-source = "git+https://github.com/EpicGames/lore.git?rev=5a7cf46c69694332c54149c14b733dbbb571ddc9#5a7cf46c69694332c54149c14b733dbbb571ddc9"
+version = "0.16.0"
 dependencies = [
  "dashmap",
  "libc",
@@ -2816,8 +2810,7 @@ dependencies = [
 
 [[package]]
 name = "lore-io"
-version = "0.15.1-nightly"
-source = "git+https://github.com/EpicGames/lore.git?rev=5a7cf46c69694332c54149c14b733dbbb571ddc9#5a7cf46c69694332c54149c14b733dbbb571ddc9"
+version = "0.16.0"
 dependencies = [
  "arc-swap",
  "bytes",
@@ -2832,8 +2825,7 @@ dependencies = [
 
 [[package]]
 name = "lore-macro"
-version = "0.15.1-nightly"
-source = "git+https://github.com/EpicGames/lore.git?rev=5a7cf46c69694332c54149c14b733dbbb571ddc9#5a7cf46c69694332c54149c14b733dbbb571ddc9"
+version = "0.16.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2842,8 +2834,7 @@ dependencies = [
 
 [[package]]
 name = "lore-notification"
-version = "0.15.1-nightly"
-source = "git+https://github.com/EpicGames/lore.git?rev=5a7cf46c69694332c54149c14b733dbbb571ddc9#5a7cf46c69694332c54149c14b733dbbb571ddc9"
+version = "0.16.0"
 dependencies = [
  "async-trait",
  "lore-base",
@@ -2860,7 +2851,6 @@ dependencies = [
 [[package]]
 name = "lore-proto"
 version = "0.1.74"
-source = "git+https://github.com/EpicGames/lore.git?rev=5a7cf46c69694332c54149c14b733dbbb571ddc9#5a7cf46c69694332c54149c14b733dbbb571ddc9"
 dependencies = [
  "lore-base",
  "prost",
@@ -2872,8 +2862,7 @@ dependencies = [
 
 [[package]]
 name = "lore-revision"
-version = "0.15.1-nightly"
-source = "git+https://github.com/EpicGames/lore.git?rev=5a7cf46c69694332c54149c14b733dbbb571ddc9#5a7cf46c69694332c54149c14b733dbbb571ddc9"
+version = "0.16.0"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -2925,8 +2914,7 @@ dependencies = [
 
 [[package]]
 name = "lore-storage"
-version = "0.15.1-nightly"
-source = "git+https://github.com/EpicGames/lore.git?rev=5a7cf46c69694332c54149c14b733dbbb571ddc9#5a7cf46c69694332c54149c14b733dbbb571ddc9"
+version = "0.16.0"
 dependencies = [
  "async-trait",
  "bitcode",
@@ -2961,8 +2949,7 @@ dependencies = [
 
 [[package]]
 name = "lore-telemetry"
-version = "0.15.1-nightly"
-source = "git+https://github.com/EpicGames/lore.git?rev=5a7cf46c69694332c54149c14b733dbbb571ddc9#5a7cf46c69694332c54149c14b733dbbb571ddc9"
+version = "0.16.0"
 dependencies = [
  "axum",
  "http",
@@ -2985,8 +2972,7 @@ dependencies = [
 
 [[package]]
 name = "lore-transport"
-version = "0.15.1-nightly"
-source = "git+https://github.com/EpicGames/lore.git?rev=5a7cf46c69694332c54149c14b733dbbb571ddc9#5a7cf46c69694332c54149c14b733dbbb571ddc9"
+version = "0.16.0"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -3010,12 +2996,14 @@ dependencies = [
  "parking_lot",
  "quinn",
  "quinn-proto",
+ "rand 0.9.5",
  "rcgen",
  "reqwest 0.12.28",
  "rustls",
  "rustls-native-certs",
  "serde",
  "serde_json",
+ "sha2",
  "smallvec",
  "socket2",
  "thiserror 2.0.21",

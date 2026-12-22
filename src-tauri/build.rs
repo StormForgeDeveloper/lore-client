@@ -8,6 +8,10 @@ use toml_edit::DocumentMut;
 /// 产品声明的固定 Lore 上游版本。
 const LORE_GIT_SOURCE_PREFIX: &str = "git+https://github.com/EpicGames/lore.git";
 
+/// SFLore main revision signature used when `lore` is a local path dependency.
+const SFLORE_FALLBACK_REVISION: &str =
+    "7c57bbd1e4d8294891b70983e0b7bd6cc8826221a4c07db37226f64dc3dee56f";
+
 /// Windows 应用清单，内容与 `tauri-build` 的默认清单逐字节一致：声明对 Common Controls v6 的依赖。
 ///
 /// 清单独立成文件而不是内联字符串，便于直接对照 `tauri-build` 的 `windows-app-manifest.xml`；
@@ -16,6 +20,7 @@ const WINDOWS_APP_MANIFEST: &str = include_str!("windows-app-manifest.xml");
 
 fn main() {
     println!("cargo:rerun-if-changed=Cargo.lock");
+    println!("cargo:rerun-if-env-changed=SFLORE_SOURCE_REVISION");
 
     let manifest_dir =
         env::var("CARGO_MANIFEST_DIR").expect("Cargo must provide CARGO_MANIFEST_DIR to build.rs");
@@ -94,17 +99,27 @@ fn read_lore_source_revision(lock_path: &Path) -> Result<String, String> {
         .and_then(|item| item.as_array_of_tables())
         .ok_or_else(|| format!("{} does not contain a package list", lock_path.display()))?;
 
-    let lore_source = packages
+    let lore_packages: Vec<_> = packages
         .iter()
         .filter(|package| package.get("name").and_then(|item| item.as_str()) == Some("lore"))
+        .collect();
+    let Some(lore_source) = lore_packages
+        .iter()
         .filter_map(|package| package.get("source").and_then(|item| item.as_str()))
         .find(|source| source.starts_with(LORE_GIT_SOURCE_PREFIX))
-        .ok_or_else(|| {
-            format!(
-                "{} does not contain a lore package from {LORE_GIT_SOURCE_PREFIX}",
-                lock_path.display()
-            )
-        })?;
+    else {
+        if lore_packages
+            .iter()
+            .any(|package| package.get("source").is_none())
+        {
+            return Ok(env::var("SFLORE_SOURCE_REVISION")
+                .unwrap_or_else(|_| SFLORE_FALLBACK_REVISION.to_string()));
+        }
+        return Err(format!(
+            "{} does not contain a lore package from {LORE_GIT_SOURCE_PREFIX}",
+            lock_path.display()
+        ));
+    };
 
     let revision = lore_source
         .rsplit_once('#')
