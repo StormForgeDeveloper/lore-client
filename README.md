@@ -71,9 +71,22 @@ For troubleshooting, bounded application logs collect command timing and errors 
 
 ## Get started
 
-1. Download the build for Windows x64, Linux x64, or macOS Universal from this repository's Releases page.
-2. Launch Lore Client and open an existing Lore repository, initialize a regular folder, or connect to a Lore server and clone a repository.
-3. Start with Revision History to understand the project, Local Changes to prepare the next revision, and Branch Overview to manage lines of work.
+### Precompiled Windows build (StormForge dev-web)
+
+Download the precompiled Windows x64 installer from the [dev-web-0.16 release](https://github.com/StormForgeDeveloper/lore-client/releases/tag/dev-web-0.16):
+
+- [`Lore.Client_0.2.23_x64-setup.exe`](https://github.com/StormForgeDeveloper/lore-client/releases/download/dev-web-0.16/Lore.Client_0.2.23_x64-setup.exe)
+- [`SHA256SUMS.txt`](https://github.com/StormForgeDeveloper/lore-client/releases/download/dev-web-0.16/SHA256SUMS.txt)
+
+This build is compiled from the `dev-web-0.16` branch against SFLore 0.16.0, with the patched browser sign-in flow for `lore://dev-web.stormforge.art:4137`.
+
+1. Run the installer and launch **Lore Client**.
+2. Open **Browse remote repositories**, enter `lore://dev-web.stormforge.art:4137`, and sign in with an account that has the `lore-user` role.
+3. Clone a repository, or open an existing local Lore checkout.
+
+### Other platforms and source builds
+
+To build from source, check out the `dev-web-0.16` branch next to an SFLore checkout (`../SFLore`) and follow the [Developer guide](docs/en/DEVELOPMENT.md). Linux and macOS release assets are not currently published for this fork; use the [upstream releases](https://github.com/ArnoChenFx/lore-client/releases) for stock upstream builds.
 
 Lore is included with the desktop application, so a separate Lore CLI installation is not required. Server browsing, Clone, Publish, Push, and other online features require access to a Lore service.
 

@@ -69,9 +69,22 @@ Revision History 默认使用平铺模式，只聚焦当前分支的修订、该
 
 ## 开始使用
 
-1. 从当前仓库的 Releases 页面下载 Windows x64、Linux x64 或 macOS Universal 安装包。
-2. 启动 Lore Client，打开已有 Lore 仓库、初始化普通目录，或连接 Lore 服务器并克隆仓库。
-3. 从“修订历史”理解项目，在“本地更改”准备下一次修订，并在“分支总览”管理不同工作线。
+### 预编译 Windows 版本（StormForge dev-web）
+
+从 [dev-web-0.16 Release](https://github.com/StormForgeDeveloper/lore-client/releases/tag/dev-web-0.16) 下载预编译的 Windows x64 安装包：
+
+- [`Lore.Client_0.2.23_x64-setup.exe`](https://github.com/StormForgeDeveloper/lore-client/releases/download/dev-web-0.16/Lore.Client_0.2.23_x64-setup.exe)
+- [`SHA256SUMS.txt`](https://github.com/StormForgeDeveloper/lore-client/releases/download/dev-web-0.16/SHA256SUMS.txt)
+
+该构建基于 `dev-web-0.16` 分支和 SFLore 0.16.0 编译，包含用于 `lore://dev-web.stormforge.art:4137` 的浏览器登录补丁。
+
+1. 运行安装程序并启动 **Lore Client**。
+2. 打开 **浏览远程仓库**，输入 `lore://dev-web.stormforge.art:4137`，并使用拥有 `lore-user` 角色的账号登录。
+3. 克隆仓库，或打开已有的本地 Lore 工作区。
+
+### 其他平台与源码构建
+
+如需从源码构建，请将 `dev-web-0.16` 分支检出到 SFLore 工作区旁（`../SFLore`），并参阅[开发者指南](DEVELOPMENT.md)。当前 fork 未发布 Linux/macOS 安装包；标准上游构建请使用[上游 Releases](https://github.com/ArnoChenFx/lore-client/releases)。
 
 Lore 已随桌面应用提供，无需单独安装 Lore CLI。服务器浏览、克隆、发布、推送及其他在线功能需要可访问的 Lore 服务。
 
