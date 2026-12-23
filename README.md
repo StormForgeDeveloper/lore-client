@@ -71,6 +71,8 @@ For troubleshooting, bounded application logs collect command timing and errors 
 
 ## Get started
 
+For the full Fishing workstation setup, including the Lore CLI and workspace bootstrap, see the [Fishing workspace setup guide](https://github.com/StormForgeDeveloper/FishingOnline/tree/main/HowTo%2FWorkspaceSetup).
+
 ### Precompiled Windows build (StormForge dev-web)
 
 Download the precompiled Windows x64 installer from the [dev-web-0.16 release](https://github.com/StormForgeDeveloper/lore-client/releases/tag/dev-web-0.16):

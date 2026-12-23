@@ -69,6 +69,8 @@ Revision History 默认使用平铺模式，只聚焦当前分支的修订、该
 
 ## 开始使用
 
+完整的 Fishing 工作区安装（包括 Lore CLI 和工作区初始化脚本）请参阅 [Fishing 工作区安装指南](https://github.com/StormForgeDeveloper/FishingOnline/tree/main/HowTo%2FWorkspaceSetup)。
+
 ### 预编译 Windows 版本（StormForge dev-web）
 
 从 [dev-web-0.16 Release](https://github.com/StormForgeDeveloper/lore-client/releases/tag/dev-web-0.16) 下载预编译的 Windows x64 安装包：
