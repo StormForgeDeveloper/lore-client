@@ -29,11 +29,11 @@
 
 从 [dev-web-0.16 Release](https://github.com/StormForgeDeveloper/lore-client/releases/tag/dev-web-0.16) 下载预编译的 Windows x64 安装包：
 
-- [`Lore.Client_0.2.24_x64-setup.exe`](https://github.com/StormForgeDeveloper/lore-client/releases/download/dev-web-0.16/Lore.Client_0.2.24_x64-setup.exe)
+- [`Lore.Client_0.2.25_x64-setup.exe`](https://github.com/StormForgeDeveloper/lore-client/releases/download/dev-web-0.16/Lore.Client_0.2.25_x64-setup.exe)
 - [`latest.json`](https://github.com/StormForgeDeveloper/lore-client/releases/download/dev-web-0.16/latest.json)
 - [`SHA256SUMS.txt`](https://github.com/StormForgeDeveloper/lore-client/releases/download/dev-web-0.16/SHA256SUMS.txt)
 
-0.2.24 版本基于 `dev-web-0.16` 分支和 SFLore 0.16.1 编译，包含用于 `lore://dev-web.stormforge.art:4137` 的浏览器登录补丁；应用内更新使用本 fork 的 `latest.json` 清单。
+0.2.25 版本基于 `dev-web-0.16` 分支和 SFLore 0.16.1 编译，包含用于 `lore://dev-web.stormforge.art:4137` 的浏览器登录补丁；应用内更新使用本 fork 的 `latest.json` 清单。
 
 安装程序会同时安装 **Lore Client** 和补丁版 `lore.exe` CLI（`0.16.0+local`）到 `%USERPROFILE%\bin`，并在需要时加入用户 `PATH`。
 

@@ -29,13 +29,13 @@ For the full Fishing workstation setup, including the Lore CLI and workspace boo
 
 Download the precompiled Windows x64 installer from the [dev-web-0.16 release](https://github.com/StormForgeDeveloper/lore-client/releases/tag/dev-web-0.16):
 
-- [`Lore.Client_0.2.24_x64-setup.exe`](https://github.com/StormForgeDeveloper/lore-client/releases/download/dev-web-0.16/Lore.Client_0.2.24_x64-setup.exe)
+- [`Lore.Client_0.2.25_x64-setup.exe`](https://github.com/StormForgeDeveloper/lore-client/releases/download/dev-web-0.16/Lore.Client_0.2.25_x64-setup.exe)
 - [`latest.json`](https://github.com/StormForgeDeveloper/lore-client/releases/download/dev-web-0.16/latest.json)
 - [`SHA256SUMS.txt`](https://github.com/StormForgeDeveloper/lore-client/releases/download/dev-web-0.16/SHA256SUMS.txt)
 
-The 0.2.24 release is compiled from the `dev-web-0.16` branch against SFLore 0.16.1, with the patched browser sign-in flow for `lore://dev-web.stormforge.art:4137`. In-app updates are checked against this fork's `latest.json` manifest.
+The 0.2.25 release is compiled from the `dev-web-0.16` branch against SFLore 0.16.1, with the patched browser sign-in flow for `lore://dev-web.stormforge.art:4137`. In-app updates are checked against this fork's `latest.json` manifest.
 
-The installer installs both **Lore Client** and the patched `lore.exe` CLI (`0.16.0+local`) into `%USERPROFILE%\bin` (adding it to the user `PATH` when needed).
+The installer removes pre-existing `Lore Desktop` / `Anchorpoint for Lore` installations, then installs both **Lore Client** and the patched `lore.exe` CLI (`0.16.0+local`) into `%USERPROFILE%\bin` (adding it to the user `PATH` when needed).
 
 1. Run the installer and launch **Lore Client**.
 2. Open **Browse remote repositories**, enter `lore://dev-web.stormforge.art:4137`, and sign in with an account that has the `lore-user` role.
