@@ -6,7 +6,7 @@ const packageJsonPath = resolve(projectRoot, 'package.json')
 const tauriConfigPath = resolve(projectRoot, 'src-tauri', 'tauri.conf.json')
 const cargoTomlPath = resolve(projectRoot, 'src-tauri', 'Cargo.toml')
 const releaseConfigPath = resolve(projectRoot, 'src-tauri', 'tauri.release.conf.json')
-const updaterEndpoint = 'https://github.com/ArnoChenFx/lore-client/releases/latest/download/latest.json'
+const updaterEndpoint = 'https://github.com/StormForgeDeveloper/lore-client/releases/latest/download/latest.json'
 
 /**
  * 只接受三段式稳定语义版本标签。GitHub 的标签过滤器是 glob，仍需在真正构建前

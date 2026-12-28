@@ -26,7 +26,9 @@ describe('Tauri updater configuration', () => {
 
     expect(updater).not.toBeNull()
     expect(updater).toBeDefined()
-    expect(updater?.endpoints).toEqual([])
-    expect(updater?.pubkey).toBe('')
+    expect(updater?.endpoints).toEqual([
+      'https://github.com/StormForgeDeveloper/lore-client/releases/latest/download/latest.json'
+    ])
+    expect(updater?.pubkey).toBeTruthy()
   })
 })

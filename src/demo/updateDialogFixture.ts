@@ -15,7 +15,7 @@ export const browserUpdateDialogFixture = {
   notes: [
     '## Changes',
     '',
-    '- Add direct links to the [Lore Client repository](https://github.com/ArnoChenFx/lore-client).',
+    '- Add direct links to the [Lore Client repository](https://github.com/StormForgeDeveloper/lore-client).',
     '- Improve update notes across multiple releases.',
     '',
     '### Earlier in 0.2.0',

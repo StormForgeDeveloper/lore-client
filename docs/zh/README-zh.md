@@ -5,7 +5,7 @@
   <p>在一个专注的工作区中浏览修订、准备更改，并管理大型游戏工程与二进制资产。</p>
   <p>
     <img src="https://img.shields.io/badge/状态-预览版-d99a2b" alt="项目状态：预览版">
-    <img src="https://img.shields.io/github/package-json/v/ArnoChenFx/lore-client?color=78a4ff&amp;label=%E7%89%88%E6%9C%AC" alt="从 package.json 读取的版本">
+    <img src="https://img.shields.io/github/package-json/v/StormForgeDeveloper/lore-client?color=78a4ff&amp;label=%E7%89%88%E6%9C%AC" alt="从 package.json 读取的版本">
     <img src="https://img.shields.io/badge/桌面框架-Tauri%202-24c8d8?logo=tauri&amp;logoColor=white" alt="桌面框架：Tauri 2">
     <img src="https://img.shields.io/badge/平台-Windows%20%7C%20Linux%20%7C%20macOS-59636e" alt="支持平台：Windows、Linux 和 macOS">
     <a href="../../LICENSE.txt"><img src="https://img.shields.io/badge/许可证-MIT-3f8f6b" alt="许可证：MIT"></a>
@@ -19,7 +19,7 @@
 
 ## 开始使用
 
-1. 从[发布页](https://github.com/ArnoChenFx/lore-client/releases)下载适用于 Windows、Linux 或 macOS 的客户端。桌面应用已内置 Lore。
+1. 从本 fork 的[发布页](https://github.com/StormForgeDeveloper/lore-client/releases)下载 Windows 客户端，或从[上游发布页](https://github.com/ArnoChenFx/lore-client/releases)获取 Linux 和 macOS 版本。桌面应用已内置 Lore。
 2. 打开本地仓库，在已有目录中初始化仓库，或连接 Lore 服务器克隆项目。
 3. 在 **浏览** 中查看本地文件，在 **历史** 中查阅修订，在 **变更** 中准备提交。
 
@@ -29,10 +29,13 @@
 
 从 [dev-web-0.16 Release](https://github.com/StormForgeDeveloper/lore-client/releases/tag/dev-web-0.16) 下载预编译的 Windows x64 安装包：
 
-- [`Lore.Client_0.2.23_x64-setup.exe`](https://github.com/StormForgeDeveloper/lore-client/releases/download/dev-web-0.16/Lore.Client_0.2.23_x64-setup.exe)
+- [`Lore.Client_0.2.24_x64-setup.exe`](https://github.com/StormForgeDeveloper/lore-client/releases/download/dev-web-0.16/Lore.Client_0.2.24_x64-setup.exe)
+- [`latest.json`](https://github.com/StormForgeDeveloper/lore-client/releases/download/dev-web-0.16/latest.json)
 - [`SHA256SUMS.txt`](https://github.com/StormForgeDeveloper/lore-client/releases/download/dev-web-0.16/SHA256SUMS.txt)
 
-0.2.23 版本基于 `dev-web-0.16` 分支和 SFLore 0.16.0 编译，包含用于 `lore://dev-web.stormforge.art:4137` 的浏览器登录补丁。
+0.2.24 版本基于 `dev-web-0.16` 分支和 SFLore 0.16.1 编译，包含用于 `lore://dev-web.stormforge.art:4137` 的浏览器登录补丁；应用内更新使用本 fork 的 `latest.json` 清单。
+
+安装程序会同时安装 **Lore Client** 和补丁版 `lore.exe` CLI（`0.16.0+local`）到 `%USERPROFILE%\bin`，并在需要时加入用户 `PATH`。
 
 1. 运行安装程序并启动 **Lore Client**。
 2. 打开 **浏览远程仓库**，输入 `lore://dev-web.stormforge.art:4137`，并使用拥有 `lore-user` 角色的账号登录。

@@ -5,7 +5,7 @@
   <p>Explore revisions, prepare changes, and manage large game projects and binary assets in one focused workspace.</p>
   <p>
     <img src="https://img.shields.io/badge/status-preview-d99a2b" alt="Project status: Preview">
-    <img src="https://img.shields.io/github/package-json/v/ArnoChenFx/lore-client?color=78a4ff&amp;label=version" alt="Version from package.json">
+    <img src="https://img.shields.io/github/package-json/v/StormForgeDeveloper/lore-client?color=78a4ff&amp;label=version" alt="Version from package.json">
     <img src="https://img.shields.io/badge/desktop-Tauri%202-24c8d8?logo=tauri&amp;logoColor=white" alt="Desktop framework: Tauri 2">
     <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-59636e" alt="Platforms: Windows, Linux, and macOS">
     <a href="LICENSE.txt"><img src="https://img.shields.io/badge/license-MIT-3f8f6b" alt="License: MIT"></a>
@@ -19,7 +19,7 @@
 
 ## Get started
 
-1. Download [Lore Client for Windows, Linux or macOS](https://github.com/ArnoChenFx/lore-client/releases). The desktop app includes Lore.
+1. Download [Lore Client for Windows](https://github.com/StormForgeDeveloper/lore-client/releases) from this fork, or use the [upstream releases](https://github.com/ArnoChenFx/lore-client/releases) for Linux and macOS. The desktop app includes Lore.
 2. Open a local repository, initialize an existing folder, or connect to a Lore server to clone a project.
 3. Choose **Browse** to inspect local files, **History** to review revisions, or **Changes** to prepare your next commit.
 
@@ -29,10 +29,13 @@ For the full Fishing workstation setup, including the Lore CLI and workspace boo
 
 Download the precompiled Windows x64 installer from the [dev-web-0.16 release](https://github.com/StormForgeDeveloper/lore-client/releases/tag/dev-web-0.16):
 
-- [`Lore.Client_0.2.23_x64-setup.exe`](https://github.com/StormForgeDeveloper/lore-client/releases/download/dev-web-0.16/Lore.Client_0.2.23_x64-setup.exe)
+- [`Lore.Client_0.2.24_x64-setup.exe`](https://github.com/StormForgeDeveloper/lore-client/releases/download/dev-web-0.16/Lore.Client_0.2.24_x64-setup.exe)
+- [`latest.json`](https://github.com/StormForgeDeveloper/lore-client/releases/download/dev-web-0.16/latest.json)
 - [`SHA256SUMS.txt`](https://github.com/StormForgeDeveloper/lore-client/releases/download/dev-web-0.16/SHA256SUMS.txt)
 
-The 0.2.23 release is compiled from the `dev-web-0.16` branch against SFLore 0.16.0, with the patched browser sign-in flow for `lore://dev-web.stormforge.art:4137`.
+The 0.2.24 release is compiled from the `dev-web-0.16` branch against SFLore 0.16.1, with the patched browser sign-in flow for `lore://dev-web.stormforge.art:4137`. In-app updates are checked against this fork's `latest.json` manifest.
+
+The installer installs both **Lore Client** and the patched `lore.exe` CLI (`0.16.0+local`) into `%USERPROFILE%\bin` (adding it to the user `PATH` when needed).
 
 1. Run the installer and launch **Lore Client**.
 2. Open **Browse remote repositories**, enter `lore://dev-web.stormforge.art:4137`, and sign in with an account that has the `lore-user` role.

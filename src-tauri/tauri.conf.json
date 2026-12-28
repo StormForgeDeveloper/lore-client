@@ -32,8 +32,11 @@
   },
   "plugins": {
     "updater": {
-      "endpoints": [],
-      "pubkey": ""
+      "endpoints": ["https://github.com/StormForgeDeveloper/lore-client/releases/latest/download/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJFNTEyRDMzODQxNzE3MTEKUldRUkZ4ZUVNeTFSTG04dkdDZWQrSjM1NjhpV21pZU0vN3hFWnVkakJZL1ZnQUVhb2VSaWJvSkwK",
+      "windows": {
+        "installMode": "passive"
+      }
     }
   },
   "bundle": {

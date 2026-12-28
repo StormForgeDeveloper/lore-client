@@ -66,7 +66,7 @@ export function ProjectRepositoryLink({ className }: ProjectRepositoryLinkProps)
       onClick={handleClick}
     >
       <GitHubMark />
-      <span>ArnoChenFx/lore-client</span>
+      <span>StormForgeDeveloper/lore-client</span>
     </a>
   )
 }

@@ -13,7 +13,7 @@ const markdownUpdateState: AppUpdateState = {
   notes: [
     '## Changes',
     '',
-    '- **Fix** the update manifest ([details](https://github.com/ArnoChenFx/lore-client))',
+    '- **Fix** the update manifest ([details](https://github.com/StormForgeDeveloper/lore-client))',
     '- Preserve `latest.json` signatures',
     '',
     '<script>window.releaseNotesExecuted = true</script>',
