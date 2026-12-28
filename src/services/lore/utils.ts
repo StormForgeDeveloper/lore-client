@@ -108,6 +108,7 @@ export function readFileContentClassification(
     'signature',
     'utf8',
     'utf16',
+    'legacyEncoding',
     'controlBytes',
     'invalidEncoding',
     'deferred',
@@ -115,7 +116,8 @@ export function readFileContentClassification(
     'changedDuringRead',
     'loreDiff'
   ]
-  return {
+  const encoding = readString(value.encoding)
+  const classification: FileContentClassification = {
     kind: allowedKinds.includes(kind as FileContentClassification['kind'])
       ? (kind as FileContentClassification['kind'])
       : 'unknown',
@@ -123,6 +125,10 @@ export function readFileContentClassification(
       ? (source as FileContentClassification['source'])
       : fallbackSource
   }
+  if (encoding) {
+    classification.encoding = encoding
+  }
+  return classification
 }
 
 export function readBoolean(value: unknown): boolean {

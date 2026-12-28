@@ -5275,3 +5275,197 @@ fn v016_file_unmergeable_roundtrip_and_revision_repository_id_validation() {
     .unwrap_err();
     assert_eq!(bad_repo_err.code, "invalid_repository_id");
 }
+
+#[test]
+fn legacy_encoded_text_is_classified_read_and_diffed() {
+    let _operation_scope = test_operation_scope();
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("System time should be later than the Unix epoch")
+        .as_nanos();
+    let repository_path =
+        std::env::temp_dir().join(format!("lore-client-legacy-encoding-{unique}"));
+    let _cleanup = TemporaryRepository::new(repository_path.clone());
+    std::fs::create_dir_all(repository_path.join("Scripts"))
+        .expect("The temporary Scripts directory should be created");
+    let repository_path_string = repository_path.to_string_lossy().into_owned();
+
+    initialize_repository(
+        &repository_path_string,
+        "legacy-encoding",
+        "Legacy encoding regression",
+        "lore-client-test",
+        None,
+        false,
+        None,
+    )
+    .expect("The temporary Lore repository should be initialized");
+
+    let old_text = "// \u{D55C}\u{AE00} \u{C804}\u{CCB4} \u{C8FC}\u{C11D}\npublic class Legacy {\n    // \u{C774}\u{B984} \u{C804} \u{BCC4}\u{C720}\n}\n";
+    let new_text = "// \u{D55C}\u{AE00} \u{C804}\u{CCB4} \u{C8FC}\u{C11D} \u{C218}\u{C815}\npublic class Legacy {\n    // \u{C774}\u{B984} \u{C804} \u{BCC4}\u{C720}\n}\n";
+    let (old_bytes, _, old_errors) = encoding_rs::EUC_KR.encode(old_text);
+    assert!(!old_errors);
+    let file_path = repository_path.join("Scripts").join("Legacy.cs");
+    std::fs::write(&file_path, &*old_bytes).expect("The legacy-encoded file should be written");
+
+    let staged = tauri::async_runtime::block_on(lore_stage(
+        test_operation_context(),
+        repository_path_string.clone(),
+        vec!["Scripts/Legacy.cs".to_owned()],
+    ))
+    .expect("The legacy-encoded file should be staged");
+    ensure_operation_success(&staged, "Stage legacy-encoded text").unwrap();
+    let commit = tauri::async_runtime::block_on(lore_commit(
+        test_operation_context(),
+        repository_path_string.clone(),
+        "Commit legacy-encoded text".to_owned(),
+        Some("lore-client-test".to_owned()),
+    ))
+    .expect("The legacy-encoded file should be committed");
+    let first_revision = committed_revision(&commit);
+
+    let workspace_text = tauri::async_runtime::block_on(workspace::lore_read_workspace_text(
+        test_operation_context(),
+        repository_path_string.clone(),
+        "Scripts/Legacy.cs".to_owned(),
+        None,
+    ))
+    .expect("Workspace legacy text should be decoded");
+    assert_eq!(workspace_text, old_text);
+    let revision_text = tauri::async_runtime::block_on(lore_read_revision_text(
+        test_operation_context(),
+        repository_path_string.clone(),
+        first_revision.clone(),
+        "Scripts/Legacy.cs".to_owned(),
+        None,
+    ))
+    .expect("Revision legacy text should be decoded");
+    assert_eq!(revision_text, old_text);
+
+    let root_diff = tauri::async_runtime::block_on(workspace::lore_revision_diff(
+        test_operation_context(),
+        repository_path_string.clone(),
+        None,
+        first_revision.clone(),
+        Vec::new(),
+        Some(3),
+        None,
+        None,
+    ))
+    .expect("The initial revision diff should be readable");
+    ensure_operation_success(&root_diff, "Read initial legacy revision diff").unwrap();
+    let root_patch = root_diff
+        .events
+        .iter()
+        .find(|event| {
+            event["tagName"] == "fileDiff" && event["data"]["path"] == "Scripts/Legacy.cs"
+        })
+        .and_then(|event| event["data"]["patch"].as_str())
+        .expect("The initial revision diff should include Legacy.cs");
+    assert!(
+        !root_patch.contains("Binary files differ"),
+        "legacy-encoded added text must not be reported as binary: {root_patch:?}"
+    );
+    assert!(
+        root_patch.contains("+// \u{D55C}\u{AE00} \u{C804}\u{CCB4} \u{C8FC}\u{C11D}"),
+        "legacy-encoded added text should be decoded into the patch: {root_patch:?}"
+    );
+
+    let (new_bytes, _, new_errors) = encoding_rs::EUC_KR.encode(new_text);
+    assert!(!new_errors);
+    std::fs::write(&file_path, &*new_bytes).expect("The modified legacy file should be written");
+
+    let workspace_diff = tauri::async_runtime::block_on(lore_workspace_diff(
+        test_operation_context(),
+        repository_path_string.clone(),
+        vec!["Scripts/Legacy.cs".to_owned()],
+        Some(3),
+        None,
+        None,
+    ))
+    .expect("The workspace diff should be readable");
+    ensure_operation_success(&workspace_diff, "Diff legacy-encoded workspace text").unwrap();
+    let workspace_patch = workspace_diff
+        .events
+        .iter()
+        .find(|event| event["tagName"] == "fileDiff")
+        .and_then(|event| event["data"]["patch"].as_str())
+        .expect("The workspace diff should include Legacy.cs");
+    assert!(
+        !workspace_patch.contains("Binary files differ"),
+        "legacy-encoded workspace text must render as a text diff: {workspace_patch:?}"
+    );
+    assert!(
+        workspace_patch.contains("-// \u{D55C}\u{AE00} \u{C804}\u{CCB4} \u{C8FC}\u{C11D}"),
+        "workspace diff should contain old decoded Korean text: {workspace_patch:?}"
+    );
+    assert!(
+        workspace_patch
+            .contains("+// \u{D55C}\u{AE00} \u{C804}\u{CCB4} \u{C8FC}\u{C11D} \u{C218}\u{C815}"),
+        "workspace diff should contain new decoded Korean text: {workspace_patch:?}"
+    );
+
+    let staged_second = tauri::async_runtime::block_on(lore_stage(
+        test_operation_context(),
+        repository_path_string.clone(),
+        vec!["Scripts/Legacy.cs".to_owned()],
+    ))
+    .expect("The modified legacy-encoded file should be staged");
+    ensure_operation_success(&staged_second, "Stage modified legacy-encoded text").unwrap();
+    let commit_second = tauri::async_runtime::block_on(lore_commit(
+        test_operation_context(),
+        repository_path_string.clone(),
+        "Modify legacy-encoded text".to_owned(),
+        Some("lore-client-test".to_owned()),
+    ))
+    .expect("The modified legacy-encoded file should be committed");
+    let second_revision = committed_revision(&commit_second);
+
+    let changes = tauri::async_runtime::block_on(lore_revision_changes(
+        test_operation_context(),
+        repository_path_string.clone(),
+        Some(first_revision.clone()),
+        second_revision.clone(),
+    ))
+    .expect("Revision changes should be readable");
+    let change = changes
+        .iter()
+        .find(|change| change.path == "Scripts/Legacy.cs")
+        .expect("The modified legacy file should be listed");
+    assert_eq!(change.content_classification.kind, FileContentKind::Text);
+    assert_eq!(
+        change.content_classification.source,
+        FileContentClassificationSource::LegacyEncoding
+    );
+    assert_eq!(change.content_classification.encoding, Some("EUC-KR"));
+
+    let revision_diff = tauri::async_runtime::block_on(workspace::lore_revision_diff(
+        test_operation_context(),
+        repository_path_string.clone(),
+        Some(first_revision),
+        second_revision,
+        Vec::new(),
+        Some(3),
+        None,
+        None,
+    ))
+    .expect("The revision diff should be readable");
+    ensure_operation_success(&revision_diff, "Read legacy revision diff").unwrap();
+    let revision_patch = revision_diff
+        .events
+        .iter()
+        .find(|event| {
+            event["tagName"] == "fileDiff" && event["data"]["path"] == "Scripts/Legacy.cs"
+        })
+        .and_then(|event| event["data"]["patch"].as_str())
+        .expect("The revision diff should include Legacy.cs");
+    assert!(
+        !revision_patch.contains("Binary files differ"),
+        "legacy-encoded revision text must render as a text diff: {revision_patch:?}"
+    );
+    assert!(
+        revision_patch
+            .contains("+// \u{D55C}\u{AE00} \u{C804}\u{CCB4} \u{C8FC}\u{C11D} \u{C218}\u{C815}"),
+        "revision diff should contain new decoded Korean text: {revision_patch:?}"
+    );
+}

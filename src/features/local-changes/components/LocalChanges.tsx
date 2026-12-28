@@ -338,6 +338,11 @@ function ChangeGroup({
           )}
         </span>
         {file.contentClassification.kind === 'binary' && <em>{t('binary')}</em>}
+        {file.contentClassification.kind === 'text' &&
+          file.contentClassification.encoding &&
+          file.contentClassification.encoding !== 'UTF-8' && (
+            <em title={file.contentClassification.encoding}>{file.contentClassification.encoding}</em>
+          )}
         <button
           type="button"
           className="change-file-row__action"

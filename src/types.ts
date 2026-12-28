@@ -389,6 +389,7 @@ export type FileContentClassificationSource =
   | 'signature'
   | 'utf8'
   | 'utf16'
+  | 'legacyEncoding'
   | 'controlBytes'
   | 'invalidEncoding'
   | 'deferred'
@@ -400,6 +401,8 @@ export type FileContentClassificationSource =
 export interface FileContentClassification {
   kind: FileContentKind
   source: FileContentClassificationSource
+  /** 检测到的文本编码标签，例如 UTF-8、UTF-16 LE、EUC-KR、windows-1252。 */
+  encoding?: string
 }
 
 /**

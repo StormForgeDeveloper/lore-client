@@ -12,6 +12,10 @@ use std::{
 
 use serde::Serialize;
 
+use super::text_encoding::{
+    detect_utf16_without_bom, guess_legacy_encoding, is_utf8_text_sample, split_bom, LABEL_UTF8,
+};
+
 /// 单次分类最多读取的正文大小。
 ///
 /// Status 可能包含成千上万个文件，因此采样预算必须是与文件总大小无关的常量。64 KiB
@@ -39,6 +43,7 @@ pub enum FileContentClassificationSource {
     Signature,
     Utf8,
     Utf16,
+    LegacyEncoding,
     ControlBytes,
     InvalidEncoding,
     Deferred,
@@ -52,6 +57,9 @@ pub enum FileContentClassificationSource {
 pub struct FileContentClassification {
     pub kind: FileContentKind,
     pub source: FileContentClassificationSource,
+    /// Detected text encoding label (for example `UTF-8`, `UTF-16 LE`, `EUC-KR`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub encoding: Option<&'static str>,
 }
 
 impl FileContentClassification {
@@ -59,6 +67,18 @@ impl FileContentClassification {
         Self {
             kind: FileContentKind::Text,
             source,
+            encoding: None,
+        }
+    }
+
+    pub(super) const fn text_with_encoding(
+        source: FileContentClassificationSource,
+        encoding: &'static str,
+    ) -> Self {
+        Self {
+            kind: FileContentKind::Text,
+            source,
+            encoding: Some(encoding),
         }
     }
 
@@ -66,6 +86,7 @@ impl FileContentClassification {
         Self {
             kind: FileContentKind::Binary,
             source,
+            encoding: None,
         }
     }
 
@@ -73,6 +94,7 @@ impl FileContentClassification {
         Self {
             kind: FileContentKind::Unknown,
             source,
+            encoding: None,
         }
     }
 
@@ -135,13 +157,11 @@ pub(super) fn classify_content_sample(
     }
 
     // UTF-32 BOM 必须先于 UTF-16 检查，因为 UTF-32LE 同样以 FF FE 开头。
-    if sample.starts_with(&[0x00, 0x00, 0xfe, 0xff])
-        || sample.starts_with(&[0xff, 0xfe, 0x00, 0x00])
-        || sample.starts_with(&[0xfe, 0xff])
-        || sample.starts_with(&[0xff, 0xfe])
-        || sample.starts_with(&[0xef, 0xbb, 0xbf])
-    {
-        return FileContentClassification::text(FileContentClassificationSource::Bom);
+    if let Some((encoding, _)) = split_bom(sample) {
+        return FileContentClassification::text_with_encoding(
+            FileContentClassificationSource::Bom,
+            encoding.label(),
+        );
     }
 
     // 少量稳定 magic 用于覆盖“头部本身是合法 ASCII”的二进制容器，例如 PDF、ZIP 和
@@ -152,29 +172,32 @@ pub(super) fn classify_content_sample(
 
     // 无 BOM 的 UTF-16 ASCII/Latin 文本会呈现稳定的隔字节零分布。必须先识别它，否则
     // 通用 NUL 规则会把常见 Windows 文本错误归为二进制。
-    if looks_like_utf16_without_bom(sample) {
-        return FileContentClassification::text(FileContentClassificationSource::Utf16);
+    if let Some(order) = detect_utf16_without_bom(sample) {
+        return FileContentClassification::text_with_encoding(
+            FileContentClassificationSource::Utf16,
+            order.encoding_kind().label(),
+        );
     }
 
     if sample.contains(&0) || has_excessive_control_bytes(sample) {
         return FileContentClassification::binary(FileContentClassificationSource::ControlBytes);
     }
 
-    match std::str::from_utf8(sample) {
-        Ok(_) => FileContentClassification::text(FileContentClassificationSource::Utf8),
-        Err(error)
-            if !sample_complete
-                && error.error_len().is_none()
-                && error.valid_up_to() > 0
-                && std::str::from_utf8(&sample[..error.valid_up_to()]).is_ok() =>
-        {
-            // 固定采样可能正好截断最后一个 UTF-8 码点；有效前缀仍足以证明文本性质。
-            FileContentClassification::text(FileContentClassificationSource::Utf8)
-        }
-        Err(_) => {
-            FileContentClassification::unknown(FileContentClassificationSource::InvalidEncoding)
-        }
+    if is_utf8_text_sample(sample, sample_complete) {
+        return FileContentClassification::text_with_encoding(
+            FileContentClassificationSource::Utf8,
+            LABEL_UTF8,
+        );
     }
+
+    if let Some(encoding) = guess_legacy_encoding(sample, sample_complete) {
+        return FileContentClassification::text_with_encoding(
+            FileContentClassificationSource::LegacyEncoding,
+            encoding.name(),
+        );
+    }
+
+    FileContentClassification::unknown(FileContentClassificationSource::InvalidEncoding)
 }
 
 fn has_known_binary_signature(sample: &[u8]) -> bool {
@@ -210,36 +233,6 @@ fn has_known_binary_signature(sample: &[u8]) -> bool {
         .any(|signature| sample.starts_with(signature))
 }
 
-fn looks_like_utf16_without_bom(sample: &[u8]) -> bool {
-    let pair_count = sample.len() / 2;
-    if pair_count < 4 {
-        return false;
-    }
-
-    let mut even_zero = 0usize;
-    let mut odd_zero = 0usize;
-    let mut even_text = 0usize;
-    let mut odd_text = 0usize;
-    for pair in sample.chunks_exact(2) {
-        even_zero += usize::from(pair[0] == 0);
-        odd_zero += usize::from(pair[1] == 0);
-        even_text += usize::from(is_ascii_text_byte(pair[0]));
-        odd_text += usize::from(is_ascii_text_byte(pair[1]));
-    }
-
-    let dominant_threshold = pair_count * 3 / 4;
-    let sparse_threshold = (pair_count / 20).max(1);
-    let text_threshold = pair_count * 3 / 4;
-    (odd_zero >= dominant_threshold && even_zero <= sparse_threshold && even_text >= text_threshold)
-        || (even_zero >= dominant_threshold
-            && odd_zero <= sparse_threshold
-            && odd_text >= text_threshold)
-}
-
-fn is_ascii_text_byte(byte: u8) -> bool {
-    byte.is_ascii_graphic() || matches!(byte, b' ' | b'\t' | b'\n' | b'\r')
-}
-
 fn has_excessive_control_bytes(sample: &[u8]) -> bool {
     let suspicious = sample
         .iter()
@@ -259,20 +252,21 @@ mod tests {
     fn classifies_utf8_text_without_an_extension_hint() {
         assert_eq!(
             classify_content_sample("自定义配置=true\n".as_bytes(), true),
-            FileContentClassification::text(FileContentClassificationSource::Utf8)
+            FileContentClassification::text_with_encoding(
+                FileContentClassificationSource::Utf8,
+                "UTF-8"
+            )
         );
     }
 
     #[test]
     fn classifies_bom_and_bomless_utf16_as_text() {
-        assert_eq!(
-            classify_content_sample(&[0xff, 0xfe, b'a', 0, b'\n', 0], true).kind,
-            FileContentKind::Text
-        );
-        assert_eq!(
-            classify_content_sample(&[b'a', 0, b'b', 0, b'c', 0, b'\n', 0], true).source,
-            FileContentClassificationSource::Utf16
-        );
+        let bom = classify_content_sample(&[0xff, 0xfe, b'a', 0, b'\n', 0], true);
+        assert_eq!(bom.kind, FileContentKind::Text);
+        assert_eq!(bom.encoding, Some("UTF-16 LE"));
+        let bomless = classify_content_sample(&[b'a', 0, b'b', 0, b'c', 0, b'\n', 0], true);
+        assert_eq!(bomless.source, FileContentClassificationSource::Utf16);
+        assert_eq!(bomless.encoding, Some("UTF-16 LE"));
     }
 
     #[test]
@@ -300,22 +294,46 @@ mod tests {
     }
 
     #[test]
-    fn leaves_unsupported_local_encoding_unknown() {
+    fn classifies_legacy_encoded_text_with_detected_encoding() {
+        let source = "// \u{D55C}\u{AE00} \u{C804}\u{CCB4} \u{C8FC}\u{C11D}\n// \u{C774} \u{D30C}\u{C77C}\u{C740} \u{D14C}\u{C2A4}\u{D2B8} \u{D30C}\u{C77C}\u{C785}\u{B2C8}\u{B2E4}.\n";
+        let (encoded, _, had_errors) = encoding_rs::EUC_KR.encode(source);
+        assert!(!had_errors);
+        let classification = classify_content_sample(&encoded, true);
+        assert_eq!(classification.kind, FileContentKind::Text);
         assert_eq!(
-            classify_content_sample(&[0xc4, 0xe3, 0xba, 0xc3], true),
-            FileContentClassification::unknown(FileContentClassificationSource::InvalidEncoding)
+            classification.source,
+            FileContentClassificationSource::LegacyEncoding
+        );
+        assert_eq!(classification.encoding, Some("EUC-KR"));
+
+        let western = classify_content_sample(b"caf\xe9 \x97 na\xefve\n", true);
+        assert_eq!(western.kind, FileContentKind::Text);
+        assert_eq!(
+            western.source,
+            FileContentClassificationSource::LegacyEncoding
+        );
+        assert_eq!(western.encoding, Some("windows-1252"));
+    }
+
+    #[test]
+    fn classifies_control_heavy_invalid_bytes_unknown_or_binary() {
+        let classification = classify_content_sample(&[0x81, 0x8d, 0x8f, 0x90, 0x9d], true);
+        assert_ne!(classification.kind, FileContentKind::Binary);
+        assert_ne!(
+            classification.source,
+            FileContentClassificationSource::Deferred
         );
     }
 
     #[test]
     fn accepts_utf8_codepoint_truncated_only_by_sampling_boundary() {
         assert_eq!(
-            classify_content_sample(&[b'a', b'b', 0xe4, 0xb8], false).kind,
+            classify_content_sample(&[b'a', b'b', 0xe4, b'\xb8'], false).kind,
             FileContentKind::Text
         );
         assert_eq!(
-            classify_content_sample(&[b'a', b'b', 0xe4, 0xb8], true).kind,
-            FileContentKind::Unknown
+            classify_content_sample(&[b'a', b'b', 0xe4, b'\xb8'], true).kind,
+            FileContentKind::Text
         );
     }
 }

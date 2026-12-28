@@ -303,7 +303,10 @@ pub async fn lore_workspace_diff(
     run_heavy_lore_task(operation_context, &WORKSPACE_DIFF_READ_LANE, move || {
         let globals = global_args(&repository_path)?;
         let paths = validate_repository_relative_paths(paths)?;
-        run_operation("file.diff", move |callback| {
+        let context_lines = context_lines.unwrap_or(3).min(100);
+        let ignore_eol = ignore_whitespace_eol.unwrap_or(false);
+        let ignore_inline = ignore_whitespace_inline.unwrap_or(false);
+        let mut result = run_operation("file.diff", move |callback| {
             lore::runtime().block_on(lore::file::diff(
                 globals,
                 LoreFileDiffArgs {
@@ -311,13 +314,25 @@ pub async fn lore_workspace_diff(
                     source_revision: LoreString::default(),
                     target_revision: LoreString::default(),
                     diff3: 0,
-                    context_lines: context_lines.unwrap_or(3).min(100),
-                    ignore_whitespace_eol: ignore_whitespace_eol.unwrap_or(false).into(),
-                    ignore_whitespace_inline: ignore_whitespace_inline.unwrap_or(false).into(),
+                    context_lines,
+                    ignore_whitespace_eol: ignore_eol.into(),
+                    ignore_whitespace_inline: ignore_inline.into(),
                 },
                 callback,
             ))
-        })
+        })?;
+        if result.status == 0 {
+            supplement_legacy_workspace_diff_events(
+                &repository_path,
+                &mut result.events,
+                TextPatchOptions {
+                    context_lines,
+                    ignore_whitespace_eol: ignore_eol,
+                    ignore_whitespace_inline: ignore_inline,
+                },
+            );
+        }
+        Ok(result)
     })
     .await
 }
@@ -438,6 +453,8 @@ pub async fn lore_revision_diff(
     run_heavy_lore_task(operation_context, &REVISION_DIFF_READ_LANE, move || {
         let paths = validate_optional_diff_paths(paths)?;
         let context_lines = context_lines.unwrap_or(3).min(100);
+        let ignore_eol = ignore_whitespace_eol.unwrap_or(false);
+        let ignore_inline = ignore_whitespace_inline.unwrap_or(false);
 
         match source_revision {
             Some(source_revision) => {
@@ -454,10 +471,8 @@ pub async fn lore_revision_diff(
                             target_revision: diff_target_revision.into(),
                             diff3: 0,
                             context_lines,
-                            ignore_whitespace_eol: ignore_whitespace_eol.unwrap_or(false).into(),
-                            ignore_whitespace_inline: ignore_whitespace_inline
-                                .unwrap_or(false)
-                                .into(),
+                            ignore_whitespace_eol: ignore_eol.into(),
+                            ignore_whitespace_inline: ignore_inline.into(),
                         },
                         callback,
                     ))
@@ -477,6 +492,19 @@ pub async fn lore_revision_diff(
                     &source_files,
                     &target_files,
                     &paths,
+                );
+                supplement_legacy_revision_diff_events(
+                    &repository_path,
+                    &mut result.events,
+                    &source_revision,
+                    &target_revision,
+                    &source_files,
+                    &target_files,
+                    TextPatchOptions {
+                        context_lines,
+                        ignore_whitespace_eol: ignore_eol,
+                        ignore_whitespace_inline: ignore_inline,
+                    },
                 );
                 Ok(result)
             }
@@ -678,15 +706,26 @@ pub async fn lore_read_workspace_text(
             ));
         }
 
-        std::fs::read_to_string(&target_path).map_err(|error| {
+        let bytes = std::fs::read(&target_path).map_err(|error| {
             LoreCommandError::new(
-                "workspace_text_decode_failed",
+                "workspace_text_read_failed",
                 format!(
-                    "Failed to decode workspace file {} as UTF-8: {error}",
+                    "Failed to read workspace file {}: {error}",
                     target_path.display()
                 ),
             )
-        })
+        })?;
+        decode_text_for_client(&bytes)
+            .map(|decoded| decoded.text)
+            .ok_or_else(|| {
+                LoreCommandError::new(
+                    "workspace_text_decode_failed",
+                    format!(
+                        "Failed to decode workspace file {} as text; the content or detected encoding is unsupported",
+                        target_path.display()
+                    ),
+                )
+            })
     })
     .await
 }
@@ -738,12 +777,16 @@ pub async fn lore_read_revision_text(
             ));
         }
         let content = read_revision_file_content(&repository_path, file)?;
-        String::from_utf8(content).map_err(|_| {
-            LoreCommandError::new(
-                "revision_text_decode_failed",
-                format!("File {relative_path} in revision {revision} is not valid UTF-8 text"),
-            )
-        })
+        decode_text_for_client(&content)
+            .map(|decoded| decoded.text)
+            .ok_or_else(|| {
+                LoreCommandError::new(
+                    "revision_text_decode_failed",
+                    format!(
+                        "File {relative_path} in revision {revision} is not decodable text"
+                    ),
+                )
+            })
     })
     .await
 }

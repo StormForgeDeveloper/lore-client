@@ -1183,7 +1183,7 @@ const enUSStatic = {
   workspaceTextClassificationFailed: 'The file type could not be determined. Refresh and try again.',
   workspaceTextMetadataFailed: 'The file size could not be read. Check its permissions and try again.',
   workspaceTextTooLarge: 'This file exceeds the inline resolution size limit. Use an external merge tool instead.',
-  workspaceTextDecodeFailed: 'This file could not be decoded as UTF-8, so inline resolution is unavailable.',
+  workspaceTextDecodeFailed: 'This file could not be decoded as text, so inline resolution is unavailable.',
   workspaceTextWriteFailed:
     'Failed to write the resolved content back. Check the workspace file permissions and retry.',
   conflictPathNotInConflict: 'This file is no longer in conflict. Refresh local changes and try again.',
@@ -1193,7 +1193,7 @@ const enUSStatic = {
     'The conflict session changed after it was loaded. Refresh local changes before applying a resolution.',
   revisionTextFileMissing: 'This file no longer exists in the selected revision. Refresh the revision changes.',
   revisionTextTooLarge: 'This file exceeds the full-file expansion size limit.',
-  revisionTextDecodeFailed: 'This revision file is not valid UTF-8 text and cannot be expanded.',
+  revisionTextDecodeFailed: 'This revision file could not be decoded as text and cannot be expanded.',
   useCurrentVersion: 'Use current version',
   useIncomingVersion: 'Use incoming version',
   abortConflictOperation: 'Abort conflict operation',

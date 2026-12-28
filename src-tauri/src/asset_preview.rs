@@ -2114,6 +2114,11 @@ pub fn prepare_preview_payload(
     if extension == "svg" && kind == "image" {
         return rasterize_svg_preview(&bytes);
     }
+    if extension == "csv" {
+        if let Some(utf8) = crate::lore_adapter::transcode_legacy_text_to_utf8(&bytes) {
+            bytes = utf8;
+        }
+    }
     let source_format = match extension.as_str() {
         "tga" if kind == "image" => Some(image::ImageFormat::Tga),
         "tif" | "tiff" if kind == "image" => Some(image::ImageFormat::Tiff),
@@ -3294,5 +3299,21 @@ mod tests {
             result.is_none(),
             "non-PCK content with .pck extension should return None"
         );
+    }
+
+    #[test]
+    fn csv_preview_transcodes_legacy_encoded_text_to_utf8() {
+        let source = "name,value\n\u{D55C}\u{AE00} \u{C804}\u{CCB4} \u{C8FC}\u{C11D},1\n\u{D14C}\u{C2A4}\u{D2B8},2\n";
+        let (encoded, _, had_errors) = encoding_rs::EUC_KR.encode(source);
+        assert!(!had_errors);
+        let payload = prepare_file_preview_payload(
+            Path::new("Data/Stats.csv"),
+            "csv",
+            "text/csv",
+            encoded.into_owned(),
+        )
+        .expect("legacy-encoded CSV payload should be prepared");
+        assert_eq!(payload.mime_type, "text/csv");
+        assert_eq!(std::str::from_utf8(&payload.data).unwrap(), source);
     }
 }

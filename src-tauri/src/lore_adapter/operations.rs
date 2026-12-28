@@ -696,22 +696,34 @@ pub async fn lore_write_conflict_resolution(
         }
 
         let target_path = validate_existing_workspace_file(&repository_path, &normalized_path)?;
-        let actual_content = std::fs::read_to_string(&target_path).map_err(|error| {
+        let target_bytes = std::fs::read(&target_path).map_err(|error| {
             LoreCommandError::new(
-                "workspace_text_decode_failed",
+                "workspace_text_read_failed",
                 format!(
                     "Failed to re-read workspace file {} before writing its resolution: {error}",
                     target_path.display()
                 ),
             )
         })?;
+        let actual_content = decode_text_for_client(&target_bytes)
+            .map(|decoded| decoded.text)
+            .ok_or_else(|| {
+                LoreCommandError::new(
+                    "workspace_text_decode_failed",
+                    format!(
+                        "Failed to decode workspace file {} before writing its resolution",
+                        target_path.display()
+                    ),
+                )
+            })?;
         validate_conflict_resolution_preconditions(
             &expected_session,
             actual_session.as_ref(),
             &expected_content,
             &actual_content,
         )?;
-        std::fs::write(&target_path, &content).map_err(|error| {
+        let encoded_content = encode_text_preserving_encoding(&content, &target_bytes);
+        std::fs::write(&target_path, encoded_content).map_err(|error| {
             LoreCommandError::new(
                 "workspace_text_write_failed",
                 format!(

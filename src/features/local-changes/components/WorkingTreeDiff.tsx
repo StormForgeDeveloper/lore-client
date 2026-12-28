@@ -88,6 +88,10 @@ export function WorkingTreeDiff({
       : changeFilePath(file)
     : ''
   const fileStatusLabel = file ? t(pathTransition?.kind ?? file.status) : ''
+  const encodingLabel =
+    file?.contentClassification.encoding && file.contentClassification.encoding !== 'UTF-8'
+      ? file.contentClassification.encoding
+      : null
 
   return (
     <section className={`working-diff${fileLock ? ' has-lock' : ''}`}>
@@ -106,7 +110,7 @@ export function WorkingTreeDiff({
             <strong>{file?.name ?? selectionLabel?.split('/').at(-1) ?? t('noFileSelected')}</strong>
             <small>
               {file
-                ? `${filePathLabel} · ${fileStatusLabel}`
+                ? `${filePathLabel} · ${fileStatusLabel}${encodingLabel ? ` · ${encodingLabel}` : ''}`
                 : selectionLabel
                   ? `${selectionLabel} · ${t('folderSelected')}`
                   : t('selectWorkspaceFileLeft_da82')}

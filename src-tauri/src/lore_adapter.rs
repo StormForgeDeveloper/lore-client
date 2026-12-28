@@ -116,12 +116,18 @@ mod tags;
 mod test_events;
 #[cfg(test)]
 mod tests;
+mod text_encoding;
 mod view;
 pub(crate) mod workspace;
 
 use file_content::{
     classify_content_sample, classify_file_content, FileContentClassification,
     FileContentClassificationSource, FileContentKind,
+};
+pub(crate) use text_encoding::transcode_legacy_text_to_utf8;
+use text_encoding::{
+    build_decoded_text_patch, decode_text_for_client, encode_text_preserving_encoding,
+    TextPatchOptions,
 };
 
 // 私有导入让兄弟模块可以通过父模块复用 `pub(super)` 支撑项，同时不扩大 crate API。

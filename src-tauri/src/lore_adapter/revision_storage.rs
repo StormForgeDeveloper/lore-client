@@ -1564,9 +1564,10 @@ pub(super) fn build_added_file_patch(path: &str, content: &[u8]) -> String {
     if content.is_empty() {
         return String::new();
     }
-    let Ok(text) = std::str::from_utf8(content) else {
+    let Some(decoded) = decode_text_for_client(content) else {
         return "Binary files differ\n".to_owned();
     };
+    let text = decoded.text;
     let line_count = text.lines().count().max(1);
     let mut patch = format!("--- /dev/null\n+++ {path}\n@@ -0,0 +1,{line_count} @@\n");
     for line in text.split_inclusive('\n') {
@@ -1687,6 +1688,311 @@ pub(super) fn supplement_structural_diff_events(
                 "action": action
             }
         }));
+    }
+}
+
+/// Legacy text diff fallback only reads files up to this size per side.
+const LEGACY_DIFF_SIDE_LIMIT_BYTES: u64 = 8 * 1024 * 1024;
+
+fn is_binary_file_diff_event(event: &Value) -> bool {
+    event["tagName"] == "fileDiff"
+        && event["data"]["patch"]
+            .as_str()
+            .is_some_and(|patch| patch.contains("Binary files differ"))
+}
+
+fn move_header_path(patch: &str, prefix: &str) -> Option<String> {
+    patch
+        .lines()
+        .find_map(|line| line.strip_prefix(prefix))
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(str::to_owned)
+}
+
+/// Resolves the old/new paths and optional move header of a fileDiff event.
+fn decoded_diff_sides(
+    patch: &str,
+    path: &str,
+    action: &str,
+) -> (Option<String>, Option<String>, Option<String>) {
+    match action.to_ascii_lowercase().as_str() {
+        "add" => (None, Some(path.to_owned()), None),
+        "delete" => (Some(path.to_owned()), None, None),
+        "move" | "rename" | "copy" => {
+            let from = move_header_path(patch, "move from ").unwrap_or_else(|| path.to_owned());
+            let to = move_header_path(patch, "move to ").unwrap_or_else(|| path.to_owned());
+            let header = format!("move from {from}\nmove to {to}\n");
+            (Some(from), Some(to), Some(header))
+        }
+        _ => (Some(path.to_owned()), Some(path.to_owned()), None),
+    }
+}
+
+fn revision_diff_label(path: &str, revision_number: Option<u64>) -> String {
+    match revision_number {
+        Some(number) if number > 0 => format!("{path}@{number}"),
+        _ => path.to_owned(),
+    }
+}
+
+fn read_revision_number_for_label(repository_path: &str, revision: &str) -> Option<u64> {
+    let globals = global_args(repository_path).ok()?;
+    let revision = revision.to_owned();
+    let result = run_operation("file.diff.revision.label", move |callback| {
+        lore::runtime().block_on(lore::revision::info(
+            globals,
+            LoreRevisionInfoArgs {
+                revision: revision.into(),
+                delta: 0,
+                metadata: 0,
+                repository: Default::default(),
+            },
+            callback,
+        ))
+    })
+    .ok()?;
+    result
+        .events
+        .iter()
+        .find(|event| event["tagName"] == "revisionInfo")
+        .and_then(|event| event["data"]["revisionNumber"].as_u64())
+}
+
+/// Reads the current branch revision and number for workspace diff labels.
+pub(super) fn read_current_revision_identity(
+    repository_path: &str,
+) -> Result<(String, u64), LoreCommandError> {
+    let globals = global_args(repository_path)?;
+    let result = run_operation("file.diff.workspace.revision", move |callback| {
+        lore::runtime().block_on(lore::repository::status(
+            globals,
+            LoreRepositoryStatusArgs {
+                staged: 0,
+                scan: 0,
+                check_dirty: 0,
+                reset: 0,
+                sync_point: 0,
+                revision_only: 1,
+                count: 0,
+                paths: LoreArray::default(),
+            },
+            callback,
+        ))
+    })?;
+    ensure_operation_success(&result, "Read current revision identity")?;
+    let event = result
+        .events
+        .iter()
+        .find(|event| event["tagName"] == "repositoryStatusRevision")
+        .ok_or_else(|| {
+            LoreCommandError::new(
+                "repository_revision_missing",
+                "Lore repository status did not return revision information",
+            )
+        })?;
+    let revision = event["data"]["revision"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let number = event["data"]["revisionNumber"].as_u64().unwrap_or_default();
+    Ok((revision, number))
+}
+
+/// Rewrites Lore's binary-diff markers into text diffs when both sides of a
+/// revision diff decode as text in a detected encoding.
+pub(super) fn supplement_legacy_revision_diff_events(
+    repository_path: &str,
+    events: &mut [Value],
+    source_revision: &str,
+    target_revision: &str,
+    source_files: &[RevisionTreeFile],
+    target_files: &[RevisionTreeFile],
+    options: TextPatchOptions,
+) {
+    if !events.iter().any(is_binary_file_diff_event) {
+        return;
+    }
+    let source_by_path = source_files
+        .iter()
+        .map(|file| (file.path.as_str(), file))
+        .collect::<BTreeMap<_, _>>();
+    let target_by_path = target_files
+        .iter()
+        .map(|file| (file.path.as_str(), file))
+        .collect::<BTreeMap<_, _>>();
+    let source_number = read_revision_number_for_label(repository_path, source_revision);
+    let target_number = read_revision_number_for_label(repository_path, target_revision);
+
+    for event in events.iter_mut() {
+        if !is_binary_file_diff_event(event) {
+            continue;
+        }
+        let Some(path) = event["data"]["path"].as_str().map(str::to_owned) else {
+            continue;
+        };
+        let patch = event["data"]["patch"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        let action = event["data"]["action"]
+            .as_str()
+            .unwrap_or("keep")
+            .to_owned();
+        let (source_path, target_path, header) = decoded_diff_sides(&patch, &path, &action);
+
+        let old_bytes = match source_path.as_deref() {
+            None => None,
+            Some(path) => {
+                let Some(file) = source_by_path.get(path) else {
+                    continue;
+                };
+                if file.size > LEGACY_DIFF_SIDE_LIMIT_BYTES {
+                    continue;
+                }
+                match read_revision_file_content(repository_path, file) {
+                    Ok(bytes) => Some(bytes),
+                    Err(_) => continue,
+                }
+            }
+        };
+        let new_bytes = match target_path.as_deref() {
+            None => None,
+            Some(path) => {
+                let Some(file) = target_by_path.get(path) else {
+                    continue;
+                };
+                if file.size > LEGACY_DIFF_SIDE_LIMIT_BYTES {
+                    continue;
+                }
+                match read_revision_file_content(repository_path, file) {
+                    Ok(bytes) => Some(bytes),
+                    Err(_) => continue,
+                }
+            }
+        };
+
+        let old_label = match source_path.as_deref() {
+            Some(path) => revision_diff_label(path, source_number),
+            None => "/dev/null".to_owned(),
+        };
+        let new_label = match target_path.as_deref() {
+            Some(path) => revision_diff_label(path, target_number),
+            None => "/dev/null".to_owned(),
+        };
+        if let Some(replacement) = build_decoded_text_patch(
+            old_bytes.as_deref(),
+            new_bytes.as_deref(),
+            &old_label,
+            &new_label,
+            header.as_deref(),
+            options,
+        ) {
+            if let Some(data) = event.get_mut("data").and_then(Value::as_object_mut) {
+                data.insert("patch".to_owned(), Value::String(replacement));
+            }
+        }
+    }
+}
+
+/// Rewrites Lore's binary-diff markers into text diffs when both the baseline
+/// revision side and the workspace side decode as text.
+pub(super) fn supplement_legacy_workspace_diff_events(
+    repository_path: &str,
+    events: &mut [Value],
+    options: TextPatchOptions,
+) {
+    if !events.iter().any(is_binary_file_diff_event) {
+        return;
+    }
+    let Ok((current_revision, revision_number)) = read_current_revision_identity(repository_path)
+    else {
+        return;
+    };
+    let baseline_revision = (!current_revision.is_empty() && !is_zero_hash(&current_revision))
+        .then_some(current_revision.as_str());
+
+    for event in events.iter_mut() {
+        if !is_binary_file_diff_event(event) {
+            continue;
+        }
+        let Some(path) = event["data"]["path"].as_str().map(str::to_owned) else {
+            continue;
+        };
+        let patch = event["data"]["patch"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        let action = event["data"]["action"]
+            .as_str()
+            .unwrap_or("keep")
+            .to_owned();
+        let (source_path, target_path, header) = decoded_diff_sides(&patch, &path, &action);
+
+        let old_bytes = match source_path.as_deref() {
+            None => None,
+            Some(path) => {
+                let Some(revision) = baseline_revision else {
+                    continue;
+                };
+                let Ok(files) = collect_revision_tree_files_at_paths(
+                    repository_path,
+                    revision,
+                    &[path.to_owned()],
+                ) else {
+                    continue;
+                };
+                let Some(file) = files.iter().find(|file| file.path == path) else {
+                    continue;
+                };
+                if file.size > LEGACY_DIFF_SIDE_LIMIT_BYTES {
+                    continue;
+                }
+                match read_revision_file_content(repository_path, file) {
+                    Ok(bytes) => Some(bytes),
+                    Err(_) => continue,
+                }
+            }
+        };
+        let new_bytes = match target_path.as_deref() {
+            None => None,
+            Some(path) => {
+                let Ok(workspace_path) = validate_existing_workspace_file(repository_path, path)
+                else {
+                    continue;
+                };
+                let Ok(metadata) = std::fs::metadata(&workspace_path) else {
+                    continue;
+                };
+                if metadata.len() > LEGACY_DIFF_SIDE_LIMIT_BYTES {
+                    continue;
+                }
+                match std::fs::read(&workspace_path) {
+                    Ok(bytes) => Some(bytes),
+                    Err(_) => continue,
+                }
+            }
+        };
+
+        let old_label = match source_path.as_deref() {
+            Some(path) => revision_diff_label(path, Some(revision_number)),
+            None => "/dev/null".to_owned(),
+        };
+        let new_label = target_path
+            .clone()
+            .unwrap_or_else(|| "/dev/null".to_owned());
+        if let Some(replacement) = build_decoded_text_patch(
+            old_bytes.as_deref(),
+            new_bytes.as_deref(),
+            &old_label,
+            &new_label,
+            header.as_deref(),
+            options,
+        ) {
+            if let Some(data) = event.get_mut("data").and_then(Value::as_object_mut) {
+                data.insert("patch".to_owned(), Value::String(replacement));
+            }
+        }
     }
 }
 
