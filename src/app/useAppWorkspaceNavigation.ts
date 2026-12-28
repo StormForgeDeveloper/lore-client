@@ -8,13 +8,13 @@ interface UseAppWorkspaceNavigationOptions {
   preferredInspectorTab: InspectorTab
   preferencesReady: boolean
   onInspectorTabPreferenceChange: (tab: InspectorTab) => void
-  onRevisionSelect: (revisionId: string) => void
+  repositoryKey: string
   onBranchSelect: (branchId: string) => void
 }
 
 export interface SearchNavigationTarget {
   view: NavigationView
-  inspectorTab?: InspectorTab
+  changeId?: string
   revisionId?: string
   branchId?: string
 }
@@ -36,28 +36,35 @@ export function resolveSearchNavigation(result: SearchResult): SearchNavigationT
     return { view: 'history', revisionId: result.value.id }
   }
   if (result.kind === 'branch') {
-    return { view: 'branches', branchId: result.value.id }
+    return { view: 'history', branchId: result.value.id, revisionId: result.value.latest }
   }
-  return { view: 'changes', inspectorTab: 'changes' }
+  return { view: 'changes', changeId: result.value.id }
 }
 
 /**
  * 管理一级工作区与 Inspector 标签的联合导航。
  *
- * 搜索结果可能同时改变一级视图和 Inspector 标签，因此两者由同一控制器原子协调；
- * 仓库对象的精确选中态仍留在 Repository Session，不在这里复制。
+ * 全局搜索可以定位变更文件，但不能改写持久化的修订详情标签。文件 ID 返回给选区控制器。
  */
 export function useAppWorkspaceNavigation({
   preferredInspectorTab,
   preferencesReady,
   onInspectorTabPreferenceChange,
-  onRevisionSelect,
+  repositoryKey,
   onBranchSelect
 }: UseAppWorkspaceNavigationOptions) {
   const [activeView, setActiveView] = useState<NavigationView>('history')
   const [inspectorTab, setInspectorTabState] = useState<InspectorTab>(preferredInspectorTab)
   const [revisionRevealRequest, setRevisionRevealRequest] = useState<RevisionRevealRequest | null>(null)
 
+  // 定位请求属于当前会话，切换项目或离开历史时撤销尚未消费的目标。
+  useAdjustFromProps(activeView, () => {
+    if (activeView !== 'history') setRevisionRevealRequest(null)
+  })
+  useAdjustFromProps(repositoryKey, () => setRevisionRevealRequest(null))
+  const consumeRevealRequest = useCallback((request: RevisionRevealRequest) => {
+    setRevisionRevealRequest((current) => (current === request ? null : current))
+  }, [])
   const setInspectorTab = useCallback(
     (tab: InspectorTab) => {
       setInspectorTabState(tab)
@@ -71,18 +78,15 @@ export function useAppWorkspaceNavigation({
     setInspectorTabState(preferredInspectorTab)
   })
 
-  const revealRevision = useCallback(
-    (revisionId: string) => {
-      /*
-       * 视图、选中态与滚动事件必须来自同一入口。请求带递增序号，因此历史面板已
-       * 选中该 Revision 时，用户再次点击来源对象仍能重新定位，而不会被状态去重。
-       */
-      setActiveView('history')
-      onRevisionSelect(revisionId)
-      setRevisionRevealRequest((previous) => nextRevisionRevealRequest(previous, revisionId))
-    },
-    [onRevisionSelect]
-  )
+  const revealRevision = useCallback((revisionId: string) => {
+    /*
+     * 视图、选中态与滚动事件必须来自同一入口。请求带递增序号，因此历史面板已
+     * 选中该 Revision 时，用户再次点击来源对象仍能重新定位，而不会被状态去重。
+     */
+    setActiveView('history')
+    // 选中态由历史面板在实际可见的行上提交，不能提前让 Inspector 跳到不在列表里的项。
+    setRevisionRevealRequest((previous) => nextRevisionRevealRequest(previous, revisionId))
+  }, [])
 
   const handleSearchResult = useCallback(
     (result: SearchResult) => {
@@ -90,9 +94,9 @@ export function useAppWorkspaceNavigation({
       if (target.revisionId) revealRevision(target.revisionId)
       else setActiveView(target.view)
       if (target.branchId) onBranchSelect(target.branchId)
-      if (target.inspectorTab) setInspectorTab(target.inspectorTab)
+      return target.changeId
     },
-    [onBranchSelect, revealRevision, setInspectorTab]
+    [onBranchSelect, revealRevision]
   )
 
   return {
@@ -101,6 +105,7 @@ export function useAppWorkspaceNavigation({
     inspectorTab,
     setInspectorTab,
     revisionRevealRequest,
+    consumeRevealRequest,
     revealRevision,
     handleSearchResult
   }

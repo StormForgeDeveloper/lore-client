@@ -33,6 +33,8 @@ describe('AppShell toast diagnostics', () => {
     const html = renderToStaticMarkup(
       <AppShell
         repository={repository}
+        repositoryOpen
+        sidebarWidth={0}
         repositoryIcon="gamepad"
         theme="dark"
         operationCount={0}
@@ -49,6 +51,12 @@ describe('AppShell toast diagnostics', () => {
           }
         ]}
         activeRepositoryId={repository.path.toLocaleLowerCase('en-US')}
+        branches={[]}
+        tags={[]}
+        selectedBranchId=""
+        selectedTagId=""
+        contextMenuOpen={false}
+        busy={false}
         runtimeInfo={null}
         operationLabel={null}
         demoMode={false}
@@ -64,7 +72,16 @@ describe('AppShell toast diagnostics', () => {
         onRenameRepositoryTab={() => undefined}
         onRestoreRepositoryTabName={() => undefined}
         onRepositoryTabColorChange={() => undefined}
+        onRepositoryIconChange={() => undefined}
         onAddRepository={() => undefined}
+        onBranchSelect={() => undefined}
+        onBranchCheckout={() => undefined}
+        onBranchContextMenu={() => undefined}
+        onCreateBranch={() => undefined}
+        onTagSelect={() => undefined}
+        onTagLocateRevision={() => undefined}
+        onTagContextMenu={() => undefined}
+        onCreateTag={() => undefined}
         onCloseToast={() => undefined}
         overlays={null}
       >

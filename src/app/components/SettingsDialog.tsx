@@ -3,6 +3,7 @@ import {
   Database,
   FolderOpen,
   GitCompareArrows,
+  KeyRound,
   Languages,
   ListTree,
   LoaderCircle,
@@ -20,7 +21,9 @@ import {
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { AuthAccountsPanel, type AuthAccountsPanelProps } from '../../features/repository-tools'
 import { useAdjustFromProps } from '../../hooks/useAdjustFromProps'
+import { useClientPreferences } from '../../hooks/useClientPreferences'
 import { t } from '../../i18n'
 import { loadApplicationLogInfo, openApplicationLogDirectory } from '../../services/logging'
 import { DEFAULT_BINARY_PREVIEW_LIMIT_MIB, MIN_BINARY_PREVIEW_LIMIT_MIB } from '../../services/preferences'
@@ -65,6 +68,7 @@ interface SettingsDialogProps {
   externalMergeTools?: ExternalDiffToolPreference[]
   availableExternalToolIds?: string[]
   initialCategory?: SettingsCategory
+  accountsPanel?: AuthAccountsPanelProps
   onPreferenceChange: (preference: ThemePreference) => void
   onLanguageChange: (language: LanguagePreference) => void
   onAutomaticallyCheckForUpdatesChange?: (enabled: boolean) => void
@@ -97,7 +101,7 @@ interface SettingsDialogProps {
   onClose: () => void
 }
 
-export type SettingsCategory = 'general' | 'identity' | 'integrations' | 'storage' | 'maintenance'
+export type SettingsCategory = 'general' | 'accounts' | 'identity' | 'integrations' | 'storage' | 'maintenance'
 
 const ignoreSharedStoreRefresh = () => undefined
 
@@ -112,6 +116,7 @@ export function SettingsDialog({
   externalMergeTools = DEFAULT_EXTERNAL_MERGE_TOOLS,
   availableExternalToolIds = [],
   initialCategory = 'general',
+  accountsPanel,
   onPreferenceChange,
   onLanguageChange,
   onAutomaticallyCheckForUpdatesChange = () => undefined,
@@ -142,6 +147,7 @@ export function SettingsDialog({
   onClose
 }: SettingsDialogProps) {
   const { t } = useTranslation()
+  const { preferences, update } = useClientPreferences()
   const [identity, setIdentity] = useState(() => parseCommitIdentity(defaultIdentity))
   const [sharedStoreRemoteUrl, setSharedStoreRemoteUrl] = useState(initialSharedStoreRemoteUrl)
   const [storeLimits, setStoreLimits] = useState(defaultStoreLimits)
@@ -177,7 +183,7 @@ export function SettingsDialog({
   const languageOptions = [
     // 语言选项只展示用户可读名称，内部语言标签不作为界面次级文案暴露。
     { id: 'zh-CN' as const, label: t('simplifiedChinese') },
-    { id: 'en-US' as const, label: 'English' }
+    { id: 'en-US' as const, label: t('englishLanguageName') }
   ]
 
   const settingsCategories = [
@@ -188,8 +194,14 @@ export function SettingsDialog({
       icon: SlidersHorizontal
     },
     {
+      id: 'accounts' as const,
+      label: t('accounts'),
+      description: t('optionsAccountsDescription'),
+      icon: KeyRound
+    },
+    {
       id: 'identity' as const,
-      label: t('defaultCommitIdentity'),
+      label: t('optionsCommitIdentity'),
       description: t('clientSettingsIdentityDescription'),
       icon: UserRound
     },
@@ -541,6 +553,25 @@ export function SettingsDialog({
 
           <div className="settings-content">
             <section
+              id="settings-panel-accounts"
+              className="settings-page settings-page--wide"
+              role="tabpanel"
+              aria-labelledby="settings-tab-accounts"
+              hidden={activeCategory !== 'accounts'}
+            >
+              <header className="settings-page__header">
+                <span>
+                  <KeyRound size={17} />
+                </span>
+                <div>
+                  <h3>{t('accounts')}</h3>
+                  <p>{t('optionsAccountsDescription')}</p>
+                </div>
+              </header>
+              {activeCategory === 'accounts' && accountsPanel && <AuthAccountsPanel {...accountsPanel} />}
+            </section>
+
+            <section
               id="settings-panel-general"
               className="settings-page"
               role="tabpanel"
@@ -575,6 +606,13 @@ export function SettingsDialog({
                     )
                   })}
                 </div>
+                <label className="tool-check settings-sidebar-option">
+                  <CheckboxInput
+                    checked={preferences.branchSidebarVisible}
+                    onChange={(event) => update({ branchSidebarVisible: event.target.checked })}
+                  />
+                  <span>{t('showBranchSidebar')}</span>
+                </label>
               </fieldset>
               <fieldset className="settings-group settings-group--language">
                 <legend>{t('interfaceLanguage')}</legend>

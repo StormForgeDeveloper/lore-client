@@ -21,8 +21,8 @@ describe('application workspace navigation', () => {
     })
   })
 
-  it('routes a branch result to branches with the exact branch ID', () => {
-    const branch = { id: 'branch-main' } as Branch
+  it('routes a branch result to history with the branch tip revision', () => {
+    const branch = { id: 'branch-main', latest: 'rev-main-tip' } as Branch
 
     expect(
       resolveSearchNavigation({
@@ -33,12 +33,13 @@ describe('application workspace navigation', () => {
         value: branch
       })
     ).toEqual({
-      view: 'branches',
-      branchId: 'branch-main'
+      view: 'history',
+      branchId: 'branch-main',
+      revisionId: 'rev-main-tip'
     })
   })
 
-  it('routes a change result to the changes inspector', () => {
+  it('targets the exact change without resetting the revision inspector', () => {
     const change = { id: 'change-file' } as ChangeFile
 
     expect(
@@ -51,7 +52,7 @@ describe('application workspace navigation', () => {
       })
     ).toEqual({
       view: 'changes',
-      inspectorTab: 'changes'
+      changeId: 'change-file'
     })
   })
 

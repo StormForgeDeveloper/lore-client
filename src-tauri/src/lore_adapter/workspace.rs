@@ -337,6 +337,185 @@ pub async fn lore_workspace_diff(
     .await
 }
 
+/// 工作区本地目录项类型；前端据此决定是否显示可展开目录节点。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LoreWorkspaceEntryKind {
+    Directory,
+    File,
+}
+
+/// 工作区单层目录列表项，用于按需展开本地文件树，避免大型仓库启动时全量扫描磁盘。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoreWorkspaceDirectoryEntry {
+    pub path: String,
+    pub name: String,
+    pub kind: LoreWorkspaceEntryKind,
+    pub size: u64,
+}
+
+/// 同时检查直接请求和符号链接的真实目标，防止通过别名进入内部元数据目录。
+fn workspace_entry_allowed(root: &std::path::Path, path: &std::path::Path) -> bool {
+    let Ok(relative) = path.strip_prefix(root) else {
+        return false;
+    };
+    let Some(first) = relative.iter().next().and_then(|part| part.to_str()) else {
+        return false;
+    };
+    !first.eq_ignore_ascii_case(".lore") && !first.eq_ignore_ascii_case(".urc")
+}
+
+/// 读取仓库内单个目录的直接子项，隐藏根目录下的 Lore 内部元数据目录。
+fn list_workspace_directory_entries(
+    repository_path: &str,
+    relative_path: &str,
+) -> Result<Vec<LoreWorkspaceDirectoryEntry>, LoreCommandError> {
+    let repository_root = validate_repository_path(repository_path)?;
+    repository_metadata_directory(&repository_root)?;
+    // 空串和单点才是根目录。首尾空格是文件身份的一部分，不能把“ A”误读成“A”。
+    let normalized_parent = if relative_path.is_empty() || relative_path == "." {
+        String::new()
+    } else {
+        let validated = validate_repository_relative_path(relative_path)?;
+        validated
+            .to_string_lossy()
+            .replace(std::path::MAIN_SEPARATOR, "/")
+    };
+
+    let target_dir = if normalized_parent.is_empty() {
+        repository_root.clone()
+    } else {
+        let requested = repository_root.join(&normalized_parent);
+        if !requested.is_dir() {
+            return Err(LoreCommandError::new(
+                "workspace_directory_missing",
+                format!(
+                    "The workspace directory does not exist: {}",
+                    requested.display()
+                ),
+            ));
+        }
+        let canonical = std::fs::canonicalize(&requested).map_err(|error| {
+            LoreCommandError::new(
+                "workspace_directory_unavailable",
+                format!(
+                    "Failed to resolve workspace directory {}: {error}",
+                    requested.display()
+                ),
+            )
+        })?;
+        if !workspace_entry_allowed(&repository_root, &canonical)
+            || !workspace_entry_allowed(&repository_root, &requested)
+        {
+            return Err(LoreCommandError::new(
+                "workspace_directory_outside_repository",
+                format!(
+                    "The workspace directory resolves outside the repository: {}",
+                    requested.display()
+                ),
+            ));
+        }
+        canonical
+    };
+
+    let read_dir = std::fs::read_dir(&target_dir).map_err(|error| {
+        LoreCommandError::new(
+            "workspace_directory_read_failed",
+            format!(
+                "Failed to read workspace directory {}: {error}",
+                target_dir.display()
+            ),
+        )
+    })?;
+
+    let is_root = normalized_parent.is_empty();
+    let mut entries = Vec::new();
+    for entry_result in read_dir {
+        let Ok(entry) = entry_result else {
+            continue;
+        };
+        let file_name = entry.file_name();
+        // IPC 和 Lore 都使用 UTF-8 路径，不能用替换字符或路径分隔符指向另一个文件。
+        let Ok(name) = file_name.into_string() else {
+            continue;
+        };
+        if name.contains('\\') {
+            continue;
+        }
+        if is_root && (name.eq_ignore_ascii_case(".lore") || name.eq_ignore_ascii_case(".urc")) {
+            continue;
+        }
+        // Windows 的目录枚举已携带普通条目的元数据，复用它可避免逐项重新打开路径。
+        // DirEntry::metadata 不跟随符号链接，链接仍单独解析并验证最终目标。
+        let Ok(mut metadata) = entry.metadata() else {
+            continue;
+        };
+        if metadata.file_type().is_symlink() {
+            let Ok(canonical) = std::fs::canonicalize(entry.path()) else {
+                continue;
+            };
+            if !workspace_entry_allowed(&repository_root, &canonical)
+                || target_dir.starts_with(&canonical)
+            {
+                continue;
+            }
+            let Ok(target) = fs::metadata(canonical) else {
+                continue;
+            };
+            metadata = target;
+        }
+        let (kind, size) = if metadata.is_dir() {
+            (LoreWorkspaceEntryKind::Directory, 0)
+        } else if metadata.is_file() {
+            (LoreWorkspaceEntryKind::File, metadata.len())
+        } else {
+            continue;
+        };
+        let path = if is_root {
+            name.clone()
+        } else {
+            format!("{normalized_parent}/{name}")
+        };
+        entries.push(LoreWorkspaceDirectoryEntry {
+            path,
+            name,
+            kind,
+            size,
+        });
+    }
+
+    entries.sort_by(|left, right| {
+        let left_rank = matches!(left.kind, LoreWorkspaceEntryKind::File);
+        let right_rank = matches!(right.kind, LoreWorkspaceEntryKind::File);
+        left_rank
+            .cmp(&right_rank)
+            .then_with(|| {
+                // 按需折叠 ASCII 字节，保持原有 UTF-8 排序和大小写相同后的原名次序。
+                left.name
+                    .bytes()
+                    .map(|byte| byte.to_ascii_lowercase())
+                    .cmp(right.name.bytes().map(|byte| byte.to_ascii_lowercase()))
+            })
+            .then_with(|| left.name.cmp(&right.name))
+    });
+
+    Ok(entries)
+}
+
+/// 按需列出工作区单个目录的直接子项，不加 Lore 全局锁以保证展开即时响应。
+#[tauri::command]
+pub async fn lore_workspace_directory_entries(
+    operation_context: OperationContext,
+    repository_path: String,
+    relative_path: String,
+) -> Result<Vec<LoreWorkspaceDirectoryEntry>, LoreCommandError> {
+    run_lore_task(operation_context, move || {
+        list_workspace_directory_entries(&repository_path, &relative_path)
+    })
+    .await
+}
+
 /// 读取指定 Revision 的完整已提交文件集合。
 ///
 /// 数据只来自不可变 Revision Tree，不扫描工作区，因此新增但未提交的文件不会
@@ -417,7 +596,7 @@ pub async fn lore_file_preview_stream(
 
         for chunk in envelope.chunks(FILE_PREVIEW_STREAM_CHUNK_BYTES) {
             on_chunk
-                .send(tauri::ipc::Response::new(chunk.to_vec()))
+                .send(tauri::ipc::Response::new(chunk))
                 .map_err(|error| {
                     LoreCommandError::new(
                         "binary_preview_stream_failed",
@@ -479,27 +658,20 @@ pub async fn lore_revision_diff(
                 })?;
                 ensure_operation_success(&result, "Read revision diff")?;
 
-                /*
-                 * Lore 文本 Diff 对“空串 → 空串”没有 hunk，因此新增或删除的零字节
-                 * 文件不会产生 fileDiff。这里恢复 Lore Diff 加完整不可变树结构补全的
-                 * 原有语义；不能仅凭 paths 非空跳过，否则多路径和空白忽略模式都会
-                 * 静默漏掉结构变化。前端已经改为真实选择后才发起该重读。
-                 */
-                let source_files = collect_revision_tree_files(&repository_path, &source_revision)?;
-                let target_files = collect_revision_tree_files(&repository_path, &target_revision)?;
-                supplement_structural_diff_events(
+                complete_revision_diff(
                     &mut result.events,
-                    &source_files,
-                    &target_files,
                     &paths,
-                );
+                    &source_revision,
+                    &target_revision,
+                    |revision, missing| {
+                        collect_revision_tree_files_filtered(&repository_path, revision, missing)
+                    },
+                )?;
                 supplement_legacy_revision_diff_events(
                     &repository_path,
                     &mut result.events,
                     &source_revision,
                     &target_revision,
-                    &source_files,
-                    &target_files,
                     TextPatchOptions {
                         context_lines,
                         ignore_whitespace_eol: ignore_eol,
@@ -542,28 +714,14 @@ pub async fn lore_revision_changes(
             .transpose()?
             .unwrap_or_default();
         let mut changes = compare_revision_tree_files(&source_files, &target_files);
-        // 采样来源与目标树中参与变化的文件，覆盖轻量清单的延迟分类；采样失败只
-        // 影响图标级结论，真实 Diff 仍会在主要选择读取后给出权威 text/binary。
-        // 同一路径在两侧都出现时只保留目标侧（modify 采样新内容）。
-        let changed_paths = changes
-            .iter()
-            .map(|change| change.path.clone())
-            .collect::<BTreeSet<_>>();
-        let mut sample_files = BTreeMap::<&str, &RevisionTreeFile>::new();
-        for file in source_files.iter().chain(target_files.iter()) {
-            if changed_paths.contains(&file.path) {
-                sample_files.insert(file.path.as_str(), file);
-            }
-        }
-        let sample_files = sample_files.into_values().collect::<Vec<_>>();
-        if let Ok(classifications) = classify_revision_tree_files(&repository_path, &sample_files) {
-            for change in &mut changes {
-                if let Some(classification) = classifications.get(&change.path) {
-                    change.content_classification = *classification;
-                }
-            }
-        } else {
-            log::warn!("Revision changes classification sampling failed for {target_revision}");
+        // 采样只影响列表图标，读取失败时保留已完成批次，余下文件等待真实 Diff。
+        if let Err(error) =
+            classify_revision_changes(&repository_path, &source_files, &target_files, &mut changes)
+        {
+            log::warn!(
+                "Revision changes classification sampling failed for {target_revision}: {}",
+                error.message
+            );
         }
         Ok(changes)
     })
@@ -666,26 +824,17 @@ pub async fn lore_read_workspace_text(
         .min(DEFAULT_WORKSPACE_TEXT_LIMIT_BYTES);
     run_heavy_lore_task(operation_context, &WORKSPACE_TEXT_READ_LANE, move || {
         let target_path = validate_existing_workspace_file(&repository_path, &relative_path)?;
-        let classification = classify_file_content(&target_path).map_err(|error| {
+        let mut file = fs::File::open(&target_path).map_err(|error| {
             LoreCommandError::new(
                 "workspace_text_classification_failed",
                 format!(
-                    "Failed to classify workspace file {}: {error}",
+                    "Failed to open workspace file {}: {error}",
                     target_path.display()
                 ),
             )
         })?;
-        if classification.kind != FileContentKind::Text {
-            return Err(LoreCommandError::new(
-                "workspace_text_unavailable",
-                format!(
-                    "File {} is not classified as text and cannot be read for inline resolution",
-                    target_path.display()
-                ),
-            ));
-        }
-
-        let size = std::fs::metadata(&target_path)
+        let size = file
+            .metadata()
             .map_err(|error| {
                 LoreCommandError::new(
                     "workspace_text_metadata_failed",
@@ -706,7 +855,28 @@ pub async fn lore_read_workspace_text(
             ));
         }
 
-        let bytes = std::fs::read(&target_path).map_err(|error| {
+        // 上限先于任何正文读取；分类、补齐和解码复用同一份字节及打开的文件句柄。
+        let mut sample = Vec::new();
+        let classification =
+            classify_file_content(&mut file, size, &mut sample).map_err(|error| {
+                LoreCommandError::new(
+                    "workspace_text_classification_failed",
+                    format!(
+                        "Failed to classify workspace file {}: {error}",
+                        target_path.display()
+                    ),
+                )
+            })?;
+        if classification.kind != FileContentKind::Text {
+            return Err(LoreCommandError::new(
+                "workspace_text_unavailable",
+                format!(
+                    "File {} is not classified as text and cannot be read for inline resolution",
+                    target_path.display()
+                ),
+            ));
+        }
+        let bytes = complete_workspace_read(file, size, sample).map_err(|error| {
             LoreCommandError::new(
                 "workspace_text_read_failed",
                 format!(
@@ -732,9 +902,8 @@ pub async fn lore_read_workspace_text(
 
 /// 有界读取指定不可变 Revision 中的文本文件内容，供 Diff 展开全文使用。
 ///
-/// 与工作区版本不同，固定 Lore Storage 只能返回完整对象，无法做前缀采样，因此
-/// 先按文件树元数据校验大小上限，再读取完整对象并做 UTF-8 解码；超过上限或解码
-/// 失败都返回结构化错误，绝不把截断内容或二进制当成文本交给 Diff 视图。
+/// 先按不可变文件树校验大小上限，再读取完整对象并做 UTF-8 解码。
+/// 超过上限或解码失败都返回结构化错误，不能把截断内容当成完整文本。
 #[tauri::command]
 pub async fn lore_read_revision_text(
     operation_context: OperationContext,
@@ -988,26 +1157,58 @@ fn reject_symbolic_link_destination(destination: &Path) -> Result<(), LoreComman
 /// 前端只选择“按路径”或“按扩展名”以及作用域，规则文本始终由 Rust 从已校验路径生成，
 /// 避免换行注入或意外写入任意过滤表达式。
 #[tauri::command]
-pub fn lore_ignore_paths(
+pub async fn lore_ignore_paths(
+    operation_context: OperationContext,
     repository_path: String,
     paths: Vec<String>,
     by_extension: bool,
     instance_only: Option<bool>,
 ) -> Result<Vec<String>, LoreCommandError> {
-    let repository_path = validate_repository_path(&repository_path)?;
+    // 与其他仓库写命令共用前端 Repository 队列和后台任务，文件同步不能阻塞 IPC 线程。
+    run_lore_task(operation_context, move || {
+        append_ignore_rules(
+            &repository_path,
+            paths,
+            by_extension,
+            instance_only.unwrap_or(false),
+        )
+    })
+    .await
+}
+
+fn append_ignore_rules(
+    repository_path: &str,
+    paths: Vec<String>,
+    by_extension: bool,
+    instance_only: bool,
+) -> Result<Vec<String>, LoreCommandError> {
+    let repository_path = validate_repository_path(repository_path)?;
     let paths = validate_repository_relative_paths(paths)?;
     let rules = build_ignore_rules(&paths, by_extension)?;
-    let ignore_target = if instance_only.unwrap_or(false) {
+    let ignore_target = if instance_only {
         // 按仓库格式选 `.lore` 或旧 `.urc`，不在旧仓库旁边创建新目录。
         repository_metadata_directory(&repository_path)?.join("ignore")
     } else {
-        repository_path.join(".loreignore")
+        // 与 Lore 的 load_filter 一致：.loreignore 不存在才使用旧 .urcignore。
+        // 不能在旧文件旁边创建新文件，否则原有规则会整份失效。悬空链接和权限错误
+        // 仍交由下面的仓库边界校验处理，不能当作文件不存在绕开。
+        let primary = repository_path.join(".loreignore");
+        let legacy = repository_path.join(".urcignore");
+        if fs::symlink_metadata(&primary)
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+            && !fs::symlink_metadata(&legacy)
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        {
+            legacy
+        } else {
+            primary
+        }
     };
     let ignore_path = repository_contained_write_path(&repository_path, &ignore_target)?;
     // 已存在的忽略文件可能包含用户手写规则，读取失败时必须停止，不能把异常误判为空文件后覆盖。
-    let existing = match std::fs::read_to_string(&ignore_path) {
+    let mut existing = match fs::read(&ignore_path) {
         Ok(content) => content,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(error) => {
             return Err(LoreCommandError::new(
                 "ignore_read_failed",
@@ -1015,30 +1216,150 @@ pub fn lore_ignore_paths(
             ))
         }
     };
-    let mut existing_rules = existing
+    let text =
+        lore_revision::util::encoding::decode_text_for_parsing(&existing).map_err(|error| {
+            LoreCommandError::new(
+                "ignore_read_failed",
+                format!("Failed to decode {}: {error}", ignore_path.display()),
+            )
+        })?;
+    // 只用修剪后的视图做去重，原始字节保留注释、缩进、BOM、空行和混合换行。
+    let existing_rules = text
         .lines()
         .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(ToOwned::to_owned)
+        .collect::<std::collections::HashSet<_>>();
+    let appended = rules
+        .into_iter()
+        .filter(|rule| !existing_rules.contains(rule.as_str()))
         .collect::<Vec<_>>();
-    let mut appended = Vec::new();
-    for rule in rules {
-        if !existing_rules.iter().any(|current| current == &rule) {
-            existing_rules.push(rule.clone());
-            appended.push(rule);
-        }
-    }
     if appended.is_empty() {
         return Ok(appended);
     }
 
-    let mut content = existing_rules.join("\n");
-    content.push('\n');
-    std::fs::write(&ignore_path, content).map_err(|error| {
+    let newline = if text
+        .split_once('\n')
+        .is_some_and(|(line, _)| line.ends_with('\r'))
+    {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let mut suffix = String::new();
+    if !text.is_empty() && !text.ends_with('\n') {
+        suffix.push_str(newline);
+    }
+    for rule in &appended {
+        suffix.push_str(rule);
+        suffix.push_str(newline);
+    }
+    // Lore 的严格解码器支持有无 BOM 的 UTF-8 和 UTF-16。只对新增部分转码，
+    // 无 BOM 的 UTF-16 通过与原始字节对照确认端序，不能把 UTF-8 追加到 UTF-16 文件。
+    let utf8 = existing
+        .strip_prefix(&[0xef, 0xbb, 0xbf])
+        .unwrap_or(&existing);
+    if utf8 == text.as_bytes() {
+        existing.extend_from_slice(suffix.as_bytes());
+    } else {
+        let little_endian = existing.starts_with(&[0xff, 0xfe])
+            || existing
+                .iter()
+                .copied()
+                .eq(text.encode_utf16().flat_map(u16::to_le_bytes));
+        let encode = if little_endian {
+            u16::to_le_bytes
+        } else {
+            u16::to_be_bytes
+        };
+        existing.extend(suffix.encode_utf16().flat_map(encode));
+    }
+    write_resolved_file_atomically(&ignore_path, &existing).map_err(|error| {
         LoreCommandError::new(
             "ignore_write_failed",
             format!("Failed to update {}: {error}", ignore_path.display()),
         )
     })?;
     Ok(appended)
+}
+
+#[cfg(test)]
+mod workspace_directory_tests {
+    use super::*;
+
+    #[test]
+    fn list_workspace_directory_entries_hides_lore_metadata_and_sorts_directories_first() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        std::fs::create_dir_all(root.join(".lore")).expect("create .lore");
+        std::fs::create_dir_all(root.join(".urc")).expect("create .urc");
+        std::fs::create_dir_all(root.join("Content/UI")).expect("create Content/UI");
+        std::fs::create_dir_all(root.join("assets")).expect("create assets");
+        std::fs::write(root.join(".loreignore"), "*.tmp\n").expect("write .loreignore");
+        std::fs::write(root.join("README.md"), "hello").expect("write README.md");
+        std::fs::write(root.join("Content/UI/Main.txt"), "ui").expect("write nested file");
+
+        let root_str = root.to_string_lossy().to_string();
+        let top = list_workspace_directory_entries(&root_str, "").expect("list root");
+        assert_eq!(
+            top.iter()
+                .map(|entry| (entry.name.as_str(), entry.kind))
+                .collect::<Vec<_>>(),
+            vec![
+                ("assets", LoreWorkspaceEntryKind::Directory),
+                ("Content", LoreWorkspaceEntryKind::Directory),
+                (".loreignore", LoreWorkspaceEntryKind::File),
+                ("README.md", LoreWorkspaceEntryKind::File),
+            ]
+        );
+        assert_eq!(top[3].size, 5);
+
+        let nested =
+            list_workspace_directory_entries(&root_str, "Content/UI").expect("list nested");
+        assert_eq!(nested.len(), 1);
+        assert_eq!(nested[0].path, "Content/UI/Main.txt");
+        assert_eq!(nested[0].size, 2);
+
+        let traversal = list_workspace_directory_entries(&root_str, "../outside");
+        assert!(traversal.is_err());
+
+        assert!(list_workspace_directory_entries(&root_str, ".lore").is_err());
+        assert!(list_workspace_directory_entries(&root_str, ".urc").is_err());
+    }
+
+    #[test]
+    fn workspace_directories_keep_leading_whitespace_and_reject_unrelated_folders() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().to_str().unwrap();
+        assert!(list_workspace_directory_entries(path, "").is_err());
+        std::fs::create_dir(root.path().join(".lore")).unwrap();
+        std::fs::create_dir(root.path().join(" A")).unwrap();
+        std::fs::create_dir(root.path().join("A")).unwrap();
+        std::fs::write(root.path().join(" A/item.txt"), b"ok").unwrap();
+        let entries = list_workspace_directory_entries(path, " A").unwrap();
+        assert_eq!(entries[0].path, " A/item.txt");
+        assert!(list_workspace_directory_entries(path, "A")
+            .unwrap()
+            .is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn workspace_tree_omits_links_to_ancestors_metadata_and_external_directories() {
+        let root = tempfile::tempdir().unwrap();
+        let external = tempfile::tempdir().unwrap();
+        let metadata = root.path().join(".lore");
+        std::fs::create_dir(&metadata).unwrap();
+        for (name, target) in [
+            ("cycle", root.path()),
+            ("alias", metadata.as_path()),
+            ("external", external.path()),
+        ] {
+            std::os::unix::fs::symlink(target, root.path().join(name)).unwrap();
+            assert!(list_workspace_directory_entries(root.path().to_str().unwrap(), name).is_err());
+        }
+        assert!(
+            list_workspace_directory_entries(root.path().to_str().unwrap(), "")
+                .unwrap()
+                .is_empty()
+        );
+    }
 }

@@ -65,7 +65,7 @@ import type {
   Revision
 } from '../../../types'
 import type { RepositoryToolTab, RepositoryToolsDialogProps } from '../types'
-import { AuthAccountsPanel, authIdentityKey, consolidateAuthIdentities } from './AuthAccountsPanel'
+import { authIdentityKey, consolidateAuthIdentities } from './AuthAccountsPanel'
 import { BranchCollaborationPanel } from './BranchCollaborationPanel'
 import { DependencyGraphPanel } from './DependencyGraphPanel'
 import { MetadataBrowserPanel } from './MetadataBrowserPanel'
@@ -132,15 +132,8 @@ export function RepositoryToolsDialog({
   onBisectRevision = async () => false,
   onRestoreRevision = async () => false,
   onLocateRevision = () => undefined,
-  onListAuthIdentities = async () => [],
-  authStateVersion = 0,
-  accountRepositories = [],
   authAccountBindings = [],
-  onSetAuthAccountBinding = async () => false,
-  onLoginAuthInteractive = async () => false,
-  onLoginAuthWithToken = async () => false,
-  onLogoutAuthIdentity = async () => false,
-  onClearAuthIdentities = async () => false,
+  onOpenAccounts,
   onLoadMetadata = async () => [],
   onVerifyPath = async () => {
     throw new Error('Repository verification is unavailable')
@@ -577,7 +570,6 @@ export function RepositoryToolsDialog({
       label: t('revisionRecovery'),
       icon: <History size={15} />
     },
-    { id: 'accounts', label: t('accounts'), icon: <UserRound size={15} /> },
     { id: 'metadata', label: t('metadata'), icon: <Database size={15} /> },
     {
       id: 'diagnostics',
@@ -598,7 +590,6 @@ export function RepositoryToolsDialog({
     tab !== 'dependencies' &&
     tab !== 'collaboration' &&
     tab !== 'revision' &&
-    tab !== 'accounts' &&
     tab !== 'metadata' &&
     tab !== 'diagnostics'
 
@@ -635,7 +626,7 @@ export function RepositoryToolsDialog({
           </span>
           <span>
             <small>LORE REPOSITORY</small>
-            <h2 id="tools-title">{t('repositoryTools')}</h2>
+            <h2 id="tools-title">{t('repositorySettings')}</h2>
           </span>
           <button type="button" aria-label={t('closeRepositoryTools')} onClick={onClose}>
             <X size={16} />
@@ -1483,8 +1474,8 @@ export function RepositoryToolsDialog({
                       </small>
                     )}
                   </span>
-                  {unidentifiedLockCount > 0 && (
-                    <button type="button" onClick={() => onTabChange('accounts')}>
+                  {unidentifiedLockCount > 0 && onOpenAccounts && (
+                    <button type="button" onClick={onOpenAccounts}>
                       <UserRound size={13} />
                       {t('accounts')}
                     </button>
@@ -1603,22 +1594,6 @@ export function RepositoryToolsDialog({
                 onLocate={onLocateRevision}
               />
             )}
-            {tab === 'accounts' && (
-              <AuthAccountsPanel
-                remoteUrl={repository.remoteUrl ?? ''}
-                refreshVersion={authStateVersion}
-                disabled={loading || !compositionAvailable}
-                onList={onListAuthIdentities}
-                repositories={accountRepositories ?? [repository]}
-                bindings={authAccountBindings ?? []}
-                onBindingChange={onSetAuthAccountBinding ?? (async () => false)}
-                onLoginInteractive={onLoginAuthInteractive}
-                onLoginWithToken={onLoginAuthWithToken}
-                onLogout={onLogoutAuthIdentity}
-                onClear={onClearAuthIdentities}
-              />
-            )}
-
             {tab === 'metadata' && (
               <MetadataBrowserPanel
                 branches={branches}

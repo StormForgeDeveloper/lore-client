@@ -1,7 +1,9 @@
 import { Bell, CircleHelp, Maximize2, Minus, Moon, PanelsTopLeft, Sun, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { useClientPreferences } from '../../hooks/useClientPreferences'
+import { useDismissiblePopover } from '../../hooks/useDismissiblePopover'
 import { IconButton } from '../../shared/ui'
 import type { Repository, ResolvedTheme } from '../../types'
 
@@ -26,18 +28,28 @@ interface TitleBarProps {
   onToggleTheme: () => void
 }
 
+type TitleBarMenuItem = { kind: 'separator'; id: string } | { kind?: 'action'; label: string; action: string }
+
+interface TitleBarMenu {
+  id: string
+  label: string
+  items: TitleBarMenuItem[]
+}
+
 /** 原生风格标题栏菜单，所有菜单项都映射到可执行的应用命令。 */
 export function TitleBar({ repository, theme, operationCount, onAction, onToggleTheme }: TitleBarProps) {
   const { t } = useTranslation()
+  const { preferences, update } = useClientPreferences()
   // 菜单文案必须在渲染期取 t()，不能写在模块顶层，否则语言切换后仍冻结为导入时语言。
-  const menus = [
+  const menus: TitleBarMenu[] = [
     {
       id: 'file',
       label: t('files'),
       items: [
         { label: t('openLocalRepository'), action: 'repository' },
         { label: t('browseOrCloneRemoteRepositories_2'), action: 'server' },
-        { label: t('openProjectDirectory'), action: 'open-workspace' }
+        { kind: 'separator', id: 'file-sep-1' },
+        { label: t('optionsEllipsis'), action: 'options' }
       ]
     },
     {
@@ -45,8 +57,13 @@ export function TitleBar({ repository, theme, operationCount, onAction, onToggle
       label: t('view'),
       items: [
         { label: t('toggleDarkLightTheme'), action: 'toggle-theme' },
+        { label: t('showBranchSidebar'), action: 'toggle-sidebar' },
         { label: t('restoreDefaultPaneWidths'), action: 'reset-layout' },
-        { label: t('openCommandPalette'), action: 'commands' }
+        { kind: 'separator', id: 'view-sep-1' },
+        { label: t('openCommandPalette'), action: 'commands' },
+        { kind: 'separator', id: 'view-sep-2' },
+        { label: t('minimize'), action: 'window-minimize' },
+        { label: t('maximizeRestore'), action: 'window-maximize' }
       ]
     },
     {
@@ -55,16 +72,21 @@ export function TitleBar({ repository, theme, operationCount, onAction, onToggle
       items: [
         { label: t('syncCurrentRepository'), action: 'sync' },
         { label: t('pushCurrentBranch'), action: 'push' },
+        { kind: 'separator', id: 'repo-sep-1' },
         { label: t('verifyRepositoryStatus'), action: 'verify' },
-        { label: t('layersAndLinks'), action: 'layers' }
+        { kind: 'separator', id: 'repo-sep-2' },
+        { label: t('settingsMenuItem'), action: 'configuration' }
       ]
     },
     {
-      id: 'window',
-      label: t('window'),
+      id: 'branch',
+      label: t('branch'),
       items: [
-        { label: t('minimize'), action: 'window-minimize' },
-        { label: t('maximizeRestore'), action: 'window-maximize' }
+        { label: t('branchOverview'), action: 'branches' },
+        { label: t('tagList'), action: 'tags' },
+        { kind: 'separator', id: 'branch-sep-1' },
+        { label: t('newBranch_2'), action: 'new-branch' },
+        { label: t('newTag_2'), action: 'new-tag' }
       ]
     },
     {
@@ -77,19 +99,12 @@ export function TitleBar({ repository, theme, operationCount, onAction, onToggle
     }
   ]
   const [openMenu, setOpenMenu] = useState<string | null>(null)
-  const menuRef = useRef<HTMLElement>(null)
-
-  useEffect(() => {
-    const close = (event: PointerEvent) => {
-      if (!menuRef.current?.contains(event.target as Node)) setOpenMenu(null)
-    }
-    window.addEventListener('pointerdown', close)
-    return () => window.removeEventListener('pointerdown', close)
-  }, [])
+  const menuRef = useDismissiblePopover<HTMLElement>(openMenu !== null, () => setOpenMenu(null))
 
   const runAction = (action: string) => {
     setOpenMenu(null)
-    if (action === 'toggle-theme') onToggleTheme()
+    if (action === 'toggle-sidebar') update({ branchSidebarVisible: !preferences.branchSidebarVisible })
+    else if (action === 'toggle-theme') onToggleTheme()
     else if (action === 'window-minimize') void runWindowAction('minimize')
     else if (action === 'window-maximize') void runWindowAction('maximize')
     else onAction(action)
@@ -99,7 +114,7 @@ export function TitleBar({ repository, theme, operationCount, onAction, onToggle
     <header className="titlebar">
       <nav ref={menuRef} className="titlebar__menus" aria-label={t('applicationMenu')}>
         {menus.map((menu) => (
-          <div key={menu.id} className="titlebar-menu">
+          <div key={menu.id} className="titlebar-menu" data-menu={menu.id}>
             <button
               type="button"
               className={openMenu === menu.id ? 'is-open' : ''}
@@ -109,12 +124,28 @@ export function TitleBar({ repository, theme, operationCount, onAction, onToggle
               {menu.label}
             </button>
             {openMenu === menu.id && (
-              <div className="titlebar-menu__popup">
-                {menu.items.map((item) => (
-                  <button key={item.action} type="button" onClick={() => runAction(item.action)}>
-                    {item.label}
-                  </button>
-                ))}
+              <div className="titlebar-menu__popup" role="menu">
+                {menu.items.map((item) =>
+                  item.kind === 'separator' ? (
+                    <hr key={item.id} className="titlebar-menu__divider" />
+                  ) : (
+                    <button
+                      key={item.action}
+                      data-action={item.action}
+                      type="button"
+                      role={item.action === 'toggle-sidebar' ? 'menuitemcheckbox' : 'menuitem'}
+                      aria-checked={item.action === 'toggle-sidebar' ? preferences.branchSidebarVisible : undefined}
+                      onClick={() => runAction(item.action)}
+                    >
+                      {item.label}
+                      {item.action === 'toggle-sidebar' && preferences.branchSidebarVisible && (
+                        <span className="titlebar-menu__check" aria-hidden="true">
+                          ✓
+                        </span>
+                      )}
+                    </button>
+                  )
+                )}
               </div>
             )}
           </div>

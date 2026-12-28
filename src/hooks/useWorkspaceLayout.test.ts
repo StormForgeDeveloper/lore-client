@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'bun:test'
 
-import { DEFAULT_WORKSPACE_LAYOUT, workspaceLayoutReducer, type WorkspaceLayoutState } from './useWorkspaceLayout'
+import {
+  DEFAULT_WORKSPACE_LAYOUT,
+  resolveWorkspaceColumns,
+  workspaceLayoutReducer,
+  type WorkspaceLayoutState
+} from './useWorkspaceLayout'
 
 function initialState(): WorkspaceLayoutState {
   const layout = { ...DEFAULT_WORKSPACE_LAYOUT }
@@ -8,6 +13,14 @@ function initialState(): WorkspaceLayoutState {
 }
 
 describe('workspace layout commit boundaries', () => {
+  it('reserves space for the pinned tree and restores a wider primary pane when unpinned', () => {
+    const layout = { ...DEFAULT_WORKSPACE_LAYOUT, primaryWidth: 920 }
+    expect(resolveWorkspaceColumns(layout, 1278, 736, true)).toEqual({ sidebarWidth: 224, primaryWidth: 704 })
+    expect(resolveWorkspaceColumns(layout, 1278, 736, false)).toEqual({ sidebarWidth: 0, primaryWidth: 920 })
+    expect(resolveWorkspaceColumns(DEFAULT_WORKSPACE_LAYOUT, 1278, 440, true).primaryWidth).toBe(507)
+    expect(resolveWorkspaceColumns(DEFAULT_WORKSPACE_LAYOUT, 1918, 440, true).primaryWidth).toBe(736)
+  })
+
   it('updates the drag preview without broadcasting preferences until the final commit', () => {
     let state = initialState()
     const saved = state.committedLayout
@@ -33,10 +46,10 @@ describe('workspace layout commit boundaries', () => {
       containerWidth: 1200,
       commit: false
     })
-    expect(state.layout.inspectorWidth).toBe(606)
-    expect(state.committedLayout.inspectorWidth).toBe(520)
+    expect(state.layout.inspectorWidth).toBe(875)
+    expect(state.committedLayout.inspectorWidth).toBe(620)
     const final = workspaceLayoutReducer(state, { type: 'inspector', width: 2000, containerWidth: 1200, commit: true })
-    expect(final.committedLayout.inspectorWidth).toBe(606)
+    expect(final.committedLayout.inspectorWidth).toBe(875)
   })
 
   it('commits keyboard changes, resets, hydration and window fitting without a pointer session', () => {
@@ -56,6 +69,32 @@ describe('workspace layout commit boundaries', () => {
     })
     expect(state.committedLayout).toEqual({ sidebarWidth: 300, inspectorWidth: 800 })
     state = workspaceLayoutReducer(state, { type: 'fit', containerWidth: 1000 })
-    expect(state.committedLayout).toEqual({ sidebarWidth: 300, inspectorWidth: 350 })
+    expect(state.committedLayout).toEqual({ sidebarWidth: 300, inspectorWidth: 675 })
+  })
+
+  it('commits clamped primary column widths, preserves right inspector minimum, and clears override on reset', () => {
+    let state = workspaceLayoutReducer(initialState(), {
+      type: 'primary',
+      width: 1100,
+      containerWidth: 1200,
+      commit: false
+    })
+    expect(state.layout.primaryWidth).toBe(855)
+    expect(state.committedLayout.primaryWidth).toBeUndefined()
+
+    state = workspaceLayoutReducer(state, {
+      type: 'primary',
+      width: 1100,
+      containerWidth: 1200,
+      commit: true
+    })
+    expect(state.committedLayout.primaryWidth).toBe(855)
+
+    state = workspaceLayoutReducer(state, { type: 'fit', containerWidth: 1000 })
+    expect(state.committedLayout.primaryWidth).toBe(655)
+
+    state = workspaceLayoutReducer(state, { type: 'reset', containerWidth: 1600 })
+    expect(state.committedLayout).toEqual(DEFAULT_WORKSPACE_LAYOUT)
+    expect(state.committedLayout.primaryWidth).toBeUndefined()
   })
 })

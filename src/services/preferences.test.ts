@@ -24,6 +24,20 @@ describe('client preferences stored on disk', () => {
     expect(getClientPreferences().inspectorTab).toBe('changes')
   })
 
+  it('persists the pinned branch sidebar independently from layout resets', () => {
+    expect(DEFAULT_CLIENT_PREFERENCES.branchSidebarVisible).toBe(false)
+    const layout = { sidebarWidth: 275, inspectorWidth: 520 }
+    updateClientPreferences({ branchSidebarVisible: true, workspaceLayout: { ...layout, primaryWidth: 470 } })
+    updateClientPreferences({ workspaceLayout: layout })
+    expect(getClientPreferences().branchSidebarVisible).toBe(true)
+    expect(getClientPreferences().workspaceLayout).toEqual(layout)
+    updateClientPreferences({
+      branchSidebarVisible: false,
+      workspaceLayout: DEFAULT_CLIENT_PREFERENCES.workspaceLayout
+    })
+    expect(getClientPreferences().branchSidebarVisible).toBe(false)
+  })
+
   it('covers all interface state previously persisted in separate stores', () => {
     expect(DEFAULT_CLIENT_PREFERENCES).toMatchObject({
       theme: 'system',
@@ -31,7 +45,7 @@ describe('client preferences stored on disk', () => {
       automaticallyCheckForUpdates: true,
       defaultIdentity: '',
       workspaceLayout: {
-        sidebarWidth: 244,
+        sidebarWidth: 224,
         inspectorWidth: 520
       },
       inspectorTab: 'changes',
@@ -46,6 +60,8 @@ describe('client preferences stored on disk', () => {
       binaryDiffVisible: true,
       binaryPreviewLimitMib: 20,
       revisionHistoryLaneMode: 'flat',
+      revisionHistoryShowAuthor: true,
+      revisionHistoryShowTime: true,
       diff: {
         contextLines: 3,
         diffStyle: 'unified',
@@ -349,6 +365,10 @@ describe('client preferences stored on disk', () => {
       revisionHistoryLaneMode: 'unsupported' as typeof DEFAULT_CLIENT_PREFERENCES.revisionHistoryLaneMode
     })
     expect(getClientPreferences().revisionHistoryLaneMode).toBe('flat')
+
+    updateClientPreferences({ revisionHistoryShowAuthor: false, revisionHistoryShowTime: false })
+    expect(getClientPreferences().revisionHistoryShowAuthor).toBe(false)
+    expect(getClientPreferences().revisionHistoryShowTime).toBe(false)
   })
   it('keeps native workspace identities distinct in persisted tabs, accounts, and customizations', () => {
     const paths = ['/workspace/Repo', '/workspace/repo', '/workspace/Repo ', '/workspace/A\\B', '/workspace/A/B']
@@ -375,6 +395,25 @@ describe('client preferences stored on disk', () => {
       activeRepositoryPath: null,
       authAccountBindings: [],
       repositoryTabCustomizations: []
+    })
+  })
+
+  it('persists optional primary column width when valid and omits invalid values', () => {
+    updateClientPreferences({
+      workspaceLayout: { sidebarWidth: 244, inspectorWidth: 520, primaryWidth: 684.4 }
+    })
+    expect(getClientPreferences().workspaceLayout).toEqual({
+      sidebarWidth: 244,
+      inspectorWidth: 520,
+      primaryWidth: 684
+    })
+
+    updateClientPreferences({
+      workspaceLayout: { sidebarWidth: 244, inspectorWidth: 520, primaryWidth: 100 }
+    })
+    expect(getClientPreferences().workspaceLayout).toEqual({
+      sidebarWidth: 244,
+      inspectorWidth: 520
     })
   })
 })

@@ -10,7 +10,7 @@ This guide is the shortest path from a fresh checkout to a validated contributio
 
 Install:
 
-- The latest stable Bun release (CI uses `bun-version: latest`).
+- Bun 1.5.0. Check your local version with `bun --version`. CI and release workflows read `packageManager` from `package.json`.
 - The stable Rust toolchain with Cargo.
 - Git LFS 3.x.
 - The platform dependencies required by Tauri: WebView2 and Windows build tools on Windows, WebKitGTK 4.1 development packages on Linux, or Xcode Command Line Tools on macOS.
@@ -64,6 +64,21 @@ bun tauri build --debug --no-bundle
 Do not commit generated dependencies, build output, Rust targets, temporary browser profiles, or generated analysis directories.
 
 The `bun run test` script enables Bun's `--isolate` mode so module mocks and global state do not leak across test files. Use this script in local development and CI to apply the same isolation settings.
+
+Bun 1.5 hoists `vi.mock()` above imports and top-level initialization. When a mock needs real module exports or local variables, prepare them first, register the mock with `vi.doMock()`, then load the module under test with `await import()`. Call `vi.doUnmock()` in `afterAll` to remove the mock when the file finishes.
+
+### Navigation and workspace files
+
+The repository picker stores order and appearance by workspace path. The View menu, Client Settings and the branch dropdown share `branchSidebarVisible`. The sidebar starts hidden. Pinning unmounts the branch dropdown and leaves the repository picker, Sync and Push available. Splitter sizes are stored in `workspaceLayout`. The dropdown and sidebar share tree controls. Navigation checks the visible history before updating the inspector.
+
+`src/features/workspace-files/` requests one directory at a time through `lore_workspace_directory_entries`. Directory listings, previews and locks follow the active snapshot or selected file. Check for conflicts in both the UI and the action controller when adding a file mutation. Run `bun run test:ui` and `bun run test:visual` after navigation changes and verify both compact and pinned layouts.
+
+### Revision diffs and preview reads
+
+- `collect_revision_tree_files` sorts files by path before `compare_revision_tree_files` merges the lists. Moves and copies match on the repository partition and a nonempty content address. Each source can account for one move.
+- `lore_revision_diff` uses the patches Lore returns. A targeted diff checks the trees only for paths still missing, including empty files with no text hunks. An unfiltered request checks both full trees. The patch header supplies the source of a move.
+- The revision change list samples up to 256 files per batch and 4 KiB per object. Files with the same partition, address and size share one sample within a batch. Missing samples stay deferred. The selected file's diff loads on demand.
+- Store callbacks verify object sizes against the immutable tree before receiving bytes in the requested range. Full reads and thumbnail ranges require complete coverage before reporting success. The preview channel sends the length prefix, JSON metadata and payload in chunks of up to 256 KiB. The receiver reassembles them using the announced total length.
 
 ## Common development tasks
 
@@ -122,9 +137,23 @@ semantics at once. Work through it in this order:
    contract test named in the section for the pinned version and compare real events
    with the frontend parsers.
 
-### Embedded Lore v0.16.0
+### Embedded Lore v0.16.1
 
-Both Git dependencies use [v0.16.0](https://github.com/EpicGames/lore/releases/tag/v0.16.0)
+`lore` and `lore-revision` use the same [v0.16.1 release](https://github.com/EpicGames/lore/releases/tag/v0.16.1) commit, `b878bc10334b639f4dd5dd89b591eb16f510cb9a`. The upstream workspace reports `0.16.1-nightly`. This release preserves out-of-view changes in cherry-pick, revert, merge-into and link merge operations. Both vendored patches, native build scripts and FFI error code assignments are unchanged from v0.16.0.
+
+Run `cargo check --locked --tests` and `cargo test --locked --lib` in `src-tauri`. Use a matching CLI on `PATH` and a disposable anonymous server bound to loopback for the additional checks. Set the port to match your test server.
+
+```powershell
+cargo test --locked --lib instance_clone_matches_the_real_lore -- --ignored --test-threads=1
+$env:LORE_TEST_SERVER = 'lore://127.0.0.1:41337'
+cargo test --locked --lib anonymous_server_ -- --ignored --test-threads=1
+```
+
+These tests create disposable repositories and exercise publishing, branch listing, scopes, store limits and link-only conflicts. Never point them at a shared server.
+
+### Previous upgrade to Lore v0.16.0
+
+Both Git dependencies used [v0.16.0](https://github.com/EpicGames/lore/releases/tag/v0.16.0)
 at `5a7cf46c69694332c54149c14b733dbbb571ddc9`. The upstream workspace reports
 `0.15.1-nightly`. Both vendored patches (`vendor/quinn-proto` and `vendor/glob-match`) are unchanged from v0.15.0.
 
@@ -134,11 +163,6 @@ at `5a7cf46c69694332c54149c14b733dbbb571ddc9`. The upstream workspace reports
 - **Revision & branch APIs.** `LoreRevisionInfoArgs.repository` supports reading revisions of another repository (exposed via optional `repositoryId` on `lore_revision_info`). `LoreBranchDiffArgs` keeps `file_diff = 0` for the lightweight branch change list.
 - **Failures & validation.** Added `CallsStillRunning` (194) and `ShutDownInCallback` (195) to `lore_error_code_name`, localized `Cancelled` (33) and `RepositoryRenameIncomplete` (54), and aligned `validate_repository_name` with upstream `is_valid_name` (rejecting dot-prefixed segments).
 - **Not adopted yet.** Cancel tokens (`lore::cancel`) currently cover only `revision::info`, `notification::subscribe`, and batch storage calls upstream; SWFS virtual clones (`--vfs swfs --prefetch`) remain out of scope because ordinary clones continue using the regular filesystem.
-
-From `src-tauri`, run `cargo test --lib instance_clone_matches_the_real_lore -- --ignored --test-threads=1`.
-For the anonymous smoke tests, put the matching Lore CLI on `PATH`, start a disposable v0.16.0 server on loopback and run
-`LORE_TEST_SERVER=lore://127.0.0.1:41337 cargo test --lib anonymous_server_ -- --ignored --test-threads=1`.
-These tests create disposable repositories and exercise Publish, branch listing, scopes, store limits and a Link-only merge.
 
 ### Previous upgrade to Lore v0.15.0
 
@@ -215,7 +239,7 @@ Client compatibility assessment and adaptations:
 
 New capabilities consumed:
 
-- **Clone Instance** (Repository Tools → Diagnostics).
+- **Clone Instance** (Repository Settings → Diagnostics).
   `lore_repository_instance_clone` previews with Lore's own dry run, then
   clones. Only an instance on a Shared Store can be cloned. The destination
   must not exist (checked at the native boundary). Where the volume cannot

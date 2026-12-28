@@ -10,7 +10,7 @@
 
 请安装：
 
-- Bun 最新稳定版（CI 使用 `bun-version: latest`）。
+- Bun 1.5.0。用 `bun --version` 核对本地版本，CI 和发布流程都从 `package.json` 的 `packageManager` 读取版本。
 - Rust stable 工具链与 Cargo。
 - Git LFS 3.x。
 - Tauri 所需的平台依赖：Windows 使用 WebView2 与 Windows 构建工具，Linux 使用 WebKitGTK 4.1 开发包，macOS 使用 Xcode Command Line Tools。
@@ -65,6 +65,21 @@ bun tauri build --debug --no-bundle
 
 `bun run test` 使用 Bun 的 `--isolate` 模式，隔离各测试文件的模块替身与全局状态。本地开发与 CI 均使用该脚本，以应用相同的隔离设置。
 
+Bun 1.5 会把 `vi.mock()` 提升到导入和顶层变量初始化之前。需要真实模块导出或本地变量的测试应先准备依赖，用 `vi.doMock()` 注册替身，再用 `await import()` 加载被测模块。测试文件结束时用 `afterAll` 和 `vi.doUnmock()` 解除替换。
+
+### 导航与工作区文件
+
+仓库选择器按工作区路径持久化顺序和外观。视图菜单、客户端设置和分支下拉共用 `branchSidebarVisible`。默认收起侧栏，展开时卸载顶部的分支下拉框，仓库选择和同步、推送保持可用。分割线尺寸通过 `workspaceLayout` 保存。下拉与侧栏复用分支和标签树，定位先核对当前可见历史，再更新右侧详情。
+
+`src/features/workspace-files/` 按目录请求 `lore_workspace_directory_entries`。目录缓存、文件预览和协作锁分别按快照或主选区更新。新增普通文件写入口时，界面与命令控制器都要检查冲突会话。修改导航后运行 `bun run test:ui` 和 `bun run test:visual`，同时检查紧凑和固定布局。
+
+### 修订差异和预览读取
+
+- `collect_revision_tree_files` 按路径排序后交给 `compare_revision_tree_files` 归并。移动和复制按仓库分区与非空内容地址匹配。同一来源只能用于一次移动。
+- `lore_revision_diff` 先采用 Lore 返回的补丁。定向查询只补查尚未覆盖的路径，包括没有文本块的空文件。未指定路径时才按完整树补全。移动的来源路径取自补丁头。
+- 修订变更列表每批最多采样 256 个文件，每个对象最多 4 KiB。同一批内相同分区、地址和大小共用一次采样。缺失的样本保持待判断，单个文件的实际差异仍按需加载。
+- Store 回调先核对不可变树中的对象大小，再按请求范围接收字节。完整内容和缩略图区间都必须通过覆盖检查才能报告成功。预览通道按最多 256 KiB 一块交付长度前缀、JSON 元数据和正文，接收端按总长度重组。
+
 ## 常见开发任务
 
 ### 修改界面
@@ -115,9 +130,23 @@ bun tauri build --debug --no-bundle
    `{ "data": [16 个字节] }`，不是十六进制字符串）。运行当前固定版本章节里点名的、默认被忽略的
    真实 Lore 契约测试，并比对真实事件与前端解析器。
 
-### 内嵌 Lore v0.16.0
+### 内嵌 Lore v0.16.1
 
-两个 Git 依赖都固定到官方 [v0.16.0](https://github.com/EpicGames/lore/releases/tag/v0.16.0)
+`lore` 和 `lore-revision` 固定到官方 [v0.16.1](https://github.com/EpicGames/lore/releases/tag/v0.16.1) 的同一提交 `b878bc10334b639f4dd5dd89b591eb16f510cb9a`。上游工作区声明的版本为 `0.16.1-nightly`。本次更新修复了拣选、撤销以及部分分支和链接合并操作遗漏当前 View 范围外变更的问题。与 v0.16.0 相比，两份本地补丁、原生构建脚本和 FFI 错误码分配均未变化。
+
+升级后在 `src-tauri` 下运行 `cargo check --locked --tests` 和 `cargo test --locked --lib`。另用匹配的 CLI 与仅监听回环地址的临时服务器验证实例克隆和远端操作。以下命令使用 PowerShell，端口应与该临时服务器一致。
+
+```powershell
+cargo test --locked --lib instance_clone_matches_the_real_lore -- --ignored --test-threads=1
+$env:LORE_TEST_SERVER = 'lore://127.0.0.1:41337'
+cargo test --locked --lib anonymous_server_ -- --ignored --test-threads=1
+```
+
+这些测试会创建临时仓库，覆盖发布、分支列表、作用域、存储上限和仅涉及 Link 的冲突。请勿指向共享服务器。
+
+### 历史升级记录 v0.16.0
+
+两个 Git 依赖曾固定到官方 [v0.16.0](https://github.com/EpicGames/lore/releases/tag/v0.16.0)
 提交 `5a7cf46c69694332c54149c14b733dbbb571ddc9`。上游 workspace 声明的版本为
 `0.15.1-nightly`。两份 vendored 补丁（`vendor/quinn-proto` 与 `vendor/glob-match`）与 v0.15.0 一致。
 
@@ -127,11 +156,6 @@ bun tauri build --debug --no-bundle
 - **修订与分支接口。** `LoreRevisionInfoArgs.repository` 支持读取其他仓库（如关联仓库）的修订，通过 `lore_revision_info` 的可选 `repositoryId` 暴露；`LoreBranchDiffArgs` 在分支比较列表中保持 `file_diff = 0`，避免额外拉取完整补丁。
 - **错误码与校验。** 在 `lore_error_code_name` 中补齐 `CallsStillRunning`（194）与 `ShutDownInCallback`（195），为 `Cancelled`（33）与 `RepositoryRenameIncomplete`（54）添加本地化文案，并使 `validate_repository_name` 与上游 `is_valid_name` 对齐（拒绝以 `.` 开头的名称段）。
 - **暂未采用。** 上游取消令牌（`lore::cancel`）目前仅覆盖 `revision::info`、`notification::subscribe` 与批量存储调用；SWFS 虚拟克隆（`--vfs swfs --prefetch`）暂不启用，常规克隆继续使用普通文件系统。
-
-在 `src-tauri` 下运行 `cargo test --lib instance_clone_matches_the_real_lore -- --ignored --test-threads=1`。
-将配套 Lore CLI 加入 `PATH`，启动仅监听本机的临时匿名 v0.16.0 服务器，然后运行
-`LORE_TEST_SERVER=lore://127.0.0.1:41337 cargo test --lib anonymous_server_ -- --ignored --test-threads=1`。
-这些测试会在临时服务器创建仓库，验证发布、分支列表、作用域、存储上限和纯 Link 冲突处理。
 
 ### 历史升级记录 v0.15.0
 
@@ -188,7 +212,7 @@ FFI 错误码表与 v0.13.0 完全相同。
 
 新消费的能力：
 
-- **克隆 Instance**（仓库工具 → 高级诊断）。`lore_repository_instance_clone` 先用 Lore 自己的
+- **克隆 Instance**（仓库设置 → 高级诊断）。`lore_repository_instance_clone` 先用 Lore 自己的
   dry run 预检，再克隆。只有使用共享 Store 的 Instance 才能克隆；目标必须不存在（在原生边界
   检查）；所在卷无法共享数据块时，Lore 拒绝，除非用户允许复制且空间足够。克隆会持有 Instance 与
   Store 的锁，因此经 Repository 写队列执行，并先弹出写明克隆方式的确认；进度事件会流式推送，

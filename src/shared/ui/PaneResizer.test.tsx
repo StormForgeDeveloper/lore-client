@@ -4,18 +4,18 @@ import { DEFAULT_WORKSPACE_LAYOUT, workspaceLayoutReducer } from '../../hooks/us
 
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
 const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
-// Preserve values rather than Bun's live module namespace, which mock() rewrites.
+// 先复制真实导出，避免注册替身时改写同一个模块命名空间。
 const reactActual = { ...(await import('react')) }
 const cleanups: (() => void)[] = []
-vi.mock('react', () => ({
+vi.doMock('react', () => ({
   ...reactActual,
   useRef: <T,>(initial: T) => ({ current: initial }),
   useEffect: (setup: () => () => void) => cleanups.push(setup())
 }))
 
-// restoreAllMocks() does not restore Bun module mocks.
+// 恢复函数调用记录不会解除模块替换，文件结束时单独撤销 React 替身。
 afterAll(() => {
-  vi.mock('react', () => reactActual)
+  vi.doUnmock('react')
 })
 
 const { PaneResizer } = await import('./PaneResizer')
@@ -101,31 +101,26 @@ describe('pane resize preference commits', () => {
   }
 
   for (const reason of ['pointerup', 'blur']) {
-    for (const pane of [
-      { direction: 'right', type: 'sidebar', clientX: 236, requestedWidth: 380 },
-      { direction: 'left', type: 'inspector', clientX: -380, requestedWidth: 1000 }
-    ] as const) {
-      it(`preserves the fitted ${pane.type} bounds when the container shrinks before ${reason}`, () => {
-        let state = { layout: DEFAULT_WORKSPACE_LAYOUT, committedLayout: DEFAULT_WORKSPACE_LAYOUT }
-        const { onChange, container } = mountResizer((width, containerWidth, commit = true) => {
-          state = workspaceLayoutReducer(state, { type: pane.type, width, containerWidth, commit })
-        }, pane.direction)
-        window.dispatchEvent(pointerEvent('pointermove', pane.clientX))
+    it(`preserves the fitted inspector bounds when the container shrinks before ${reason}`, () => {
+      let state = { layout: DEFAULT_WORKSPACE_LAYOUT, committedLayout: DEFAULT_WORKSPACE_LAYOUT }
+      const { onChange, container } = mountResizer((width, containerWidth, commit = true) => {
+        state = workspaceLayoutReducer(state, { type: 'inspector', width, containerWidth, commit })
+      }, 'left')
+      window.dispatchEvent(pointerEvent('pointermove', -380))
 
-        Object.defineProperty(container, 'clientWidth', { value: 1000 })
-        state = workspaceLayoutReducer(state, { type: 'fit', containerWidth: 1000 })
-        const fitted = state.layout
-        window.dispatchEvent(pointerEvent(reason))
+      Object.defineProperty(container, 'clientWidth', { value: 1000 })
+      state = workspaceLayoutReducer(state, { type: 'fit', containerWidth: 1000 })
+      const fitted = state.layout
+      window.dispatchEvent(pointerEvent(reason))
 
-        expect(onChange.mock.calls).toEqual([
-          [pane.requestedWidth, 1600, false],
-          [pane.requestedWidth, 1000, true]
-        ])
-        expect(state.layout).toBe(fitted)
-        expect(state.committedLayout).toBe(fitted)
-        expect(state.layout.sidebarWidth + state.layout.inspectorWidth + 340 + 10).toBeLessThanOrEqual(1000)
-      })
-    }
+      expect(onChange.mock.calls).toEqual([
+        [1000, 1600, false],
+        [1000, 1000, true]
+      ])
+      expect(state.layout).toBe(fitted)
+      expect(state.committedLayout).toBe(fitted)
+      expect(state.layout.inspectorWidth + 320 + 5).toBeLessThanOrEqual(1000)
+    })
   }
 
   for (const isConnected of [true, false]) {

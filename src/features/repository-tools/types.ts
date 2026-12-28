@@ -34,6 +34,7 @@ import type {
   RepositoryViewPreview,
   Revision
 } from '../../types'
+import type { AuthAccountsPanelProps } from './components/AuthAccountsPanel'
 
 /** 仓库工具使用稳定语义页签，入口、控制器和展示组件共享同一联合类型。 */
 export type RepositoryToolTab =
@@ -45,7 +46,6 @@ export type RepositoryToolTab =
   | 'locks'
   | 'collaboration'
   | 'revision'
-  | 'accounts'
   | 'metadata'
   | 'diagnostics'
   | 'maintenance'
@@ -129,16 +129,9 @@ export interface RepositoryToolsDialogProps {
   onBisectRevision?: (start: string, end: string) => Promise<boolean>
   onRestoreRevision?: (message: string) => Promise<boolean>
   onLocateRevision?: (revision: string) => void
-  onListAuthIdentities?: () => Promise<LoreAuthIdentity[]>
-  /** 外部认证入口完成后递增，使已打开的账户页立即重读 Token Store 的脱敏投影。 */
-  authStateVersion?: number
-  accountRepositories?: Repository[]
   authAccountBindings?: RepositoryAuthAccountBinding[]
-  onSetAuthAccountBinding?: (repository: Repository, identity?: LoreAuthIdentity) => Promise<boolean>
-  onLoginAuthInteractive?: (remoteUrl: string) => Promise<boolean>
-  onLoginAuthWithToken?: (remoteUrl: string, token: string, tokenType: string, authUrl?: string) => Promise<boolean>
-  onLogoutAuthIdentity?: (identity: LoreAuthIdentity) => Promise<boolean>
-  onClearAuthIdentities?: () => Promise<boolean>
+  /** 从未识别的锁所有者入口打开设备级客户端设置。 */
+  onOpenAccounts?: () => void
   onLoadMetadata?: (scope: LoreMetadataScope, target?: string, revision?: string) => Promise<LoreMetadataEntry[]>
   onVerifyPath?: (path: string, heal: boolean) => Promise<LoreDiagnosticReport>
   onVerifyFragment?: (hash: string, context: string, heal: boolean) => Promise<LoreDiagnosticReport>
@@ -170,6 +163,7 @@ export type RepositoryMutationRunner = (
 /** Repository Tools 对 App 和本地更改暴露的窄接口。 */
 export interface RepositoryToolsController {
   dialogProps: RepositoryToolsDialogProps | null
+  accountsPanelProps: AuthAccountsPanelProps
   fileLocks: LoreFileLock[]
   fileLockState: 'loading' | 'ready' | 'unavailable'
   open: (tab: RepositoryToolTab) => Promise<void>

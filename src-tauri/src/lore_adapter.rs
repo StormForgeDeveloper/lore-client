@@ -121,8 +121,8 @@ mod view;
 pub(crate) mod workspace;
 
 use file_content::{
-    classify_content_sample, classify_file_content, FileContentClassification,
-    FileContentClassificationSource, FileContentKind,
+    classify_content_sample, classify_file_content, complete_workspace_read,
+    FileContentClassification, FileContentClassificationSource, FileContentKind,
 };
 pub(crate) use text_encoding::transcode_legacy_text_to_utf8;
 use text_encoding::{

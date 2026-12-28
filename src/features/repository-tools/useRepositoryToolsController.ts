@@ -76,6 +76,7 @@ import type {
   LoreLinkAddRequest,
   LoreLinkDetails,
   LoreLinkUpdateRequest,
+  Repository,
   RepositoryAuthAccountBinding,
   RepositoryConfiguration,
   RepositorySnapshot,
@@ -292,6 +293,7 @@ interface UseRepositoryToolsControllerOptions {
   authAccountBindings: RepositoryAuthAccountBinding[]
   onAuthAccountBindingsChange: (bindings: RepositoryAuthAccountBinding[]) => void
   authStateVersion: number
+  openAccounts: () => void
   onAuthenticationRequired: (serverUrl: string) => void
   onAuthStateChange: (serverUrl?: string, context?: OperationContext) => Promise<unknown>
   defaultIdentity: string
@@ -318,6 +320,7 @@ export function useRepositoryToolsController({
   authAccountBindings,
   onAuthAccountBindingsChange,
   authStateVersion,
+  openAccounts,
   onAuthenticationRequired,
   onAuthStateChange,
   defaultIdentity,
@@ -469,7 +472,7 @@ export function useRepositoryToolsController({
   const open = useCallback(
     async (nextTab: RepositoryToolTab) => {
       if (!resourcesActiveRef.current) return
-      if (!activeSnapshot && nextTab !== 'accounts') {
+      if (!activeSnapshot) {
         await openRepository()
         return
       }
@@ -482,11 +485,9 @@ export function useRepositoryToolsController({
       setToolSession(session)
       const requestId = ++resourceRequestCounter.current
       setLoading(false)
-      if (nextTab === 'accounts' || nextTab === 'maintenance' || applicationMode !== 'tauri') {
+      if (nextTab === 'maintenance' || applicationMode !== 'tauri') {
         return
       }
-      if (!activeSnapshot) return
-
       if (nextTab === 'configuration') {
         setConnectedRemoteDescription('')
         setConnectedRemoteName('')
@@ -596,7 +597,7 @@ export function useRepositoryToolsController({
       if (requestId !== resourceRequestCounter.current) return
       setLoading(false)
       releaseRepositoryToolResources()
-      if (tab && (activeSnapshot || tab === 'accounts')) void open(tab)
+      if (tab && activeSnapshot) void open(tab)
       else close()
     })
   }, [activeSnapshot, close, open, releaseRepositoryToolResources, tab])
@@ -741,16 +742,22 @@ export function useRepositoryToolsController({
               count: uniquePaths.length
             })
       )
+      // 文件浏览器只刷新选择路径，完整分支锁列表仅在锁管理页打开时读取。
       if (succeeded) {
         try {
-          await loadLocks()
+          // 设置页可能在写入期间关闭，仍须更新原工作区的变更路径和本次涉及的文件。
+          const pathsToRefresh =
+            isToolSessionCurrent(toolSession) && toolSession?.tab === 'locks'
+              ? undefined
+              : [...uniquePaths, ...(activeSnapshot?.changes.map(changeFilePath) ?? [])]
+          await loadLocks(pathsToRefresh)
         } catch (error) {
           notify(t('failedToRefreshCollaborativeLocks'), readErrorMessage(error), 'warning')
         }
       }
       return succeeded
     },
-    [loadLocks, notify, runRepositoryMutation]
+    [loadLocks, notify, runRepositoryMutation, isToolSessionCurrent, toolSession, activeSnapshot]
   )
 
   const releaseActiveFileLocks = useCallback(
@@ -769,16 +776,22 @@ export function useRepositoryToolsController({
               count: uniquePaths.length
             })
       )
+      // 文件浏览器只刷新选择路径，完整分支锁列表仅在锁管理页打开时读取。
       if (succeeded) {
         try {
-          await loadLocks()
+          // 设置页可能在写入期间关闭，仍须更新原工作区的变更路径和本次涉及的文件。
+          const pathsToRefresh =
+            isToolSessionCurrent(toolSession) && toolSession?.tab === 'locks'
+              ? undefined
+              : [...uniquePaths, ...(activeSnapshot?.changes.map(changeFilePath) ?? [])]
+          await loadLocks(pathsToRefresh)
         } catch (error) {
           notify(t('failedToRefreshCollaborativeLocks'), readErrorMessage(error), 'warning')
         }
       }
       return succeeded
     },
-    [loadLocks, notify, runRepositoryMutation]
+    [loadLocks, notify, runRepositoryMutation, isToolSessionCurrent, toolSession, activeSnapshot]
   )
 
   const queryActiveDependencies = useCallback(
@@ -1161,23 +1174,90 @@ export function useRepositoryToolsController({
     [applicationMode, notify, onAuthStateChange]
   )
 
+  const accountsPanelProps = useMemo(
+    () => ({
+      remoteUrl: activeSnapshot?.repository.remoteUrl ?? '',
+      refreshVersion: authStateVersion,
+      disabled: authActionsPending > 0 || isRepositoryToolsBusy(busyAction) || applicationMode !== 'tauri',
+      repositories: repositorySnapshots.map((snapshot) => snapshot.repository),
+      bindings: authAccountBindings,
+      onList: () => listAuthIdentities(),
+      onBindingChange: async (targetRepository: Repository, identity?: LoreAuthIdentity) => {
+        return withOperationRequest(createOperationContext(targetRepository.path), async (operationContext) => {
+          try {
+            setAuthActionsPending((count) => count + 1)
+            await setRepositoryAuthAccountBinding(
+              targetRepository.path,
+              identity?.userId,
+              identity?.authUrl,
+              operationContext
+            )
+            const nextBindings = authAccountBindings.filter(
+              (binding) => repositoryPathKey(binding.repositoryPath) !== repositoryPathKey(targetRepository.path)
+            )
+            if (identity) {
+              nextBindings.push({
+                repositoryPath: targetRepository.path,
+                authUrl: identity.authUrl,
+                userId: identity.userId
+              })
+            }
+            onAuthAccountBindingsChange(nextBindings)
+            await onAuthStateChange(targetRepository.serverUrl ?? targetRepository.remoteUrl, operationContext)
+            return true
+          } catch (error) {
+            notify(t('unableToUpdateRepositoryAccount'), readErrorMessage(error), 'warning')
+            return false
+          } finally {
+            setAuthActionsPending((count) => count - 1)
+          }
+        })
+      },
+      onLoginInteractive: (remoteUrl: string) =>
+        runAuthAction((context) => loginAuthInteractive(remoteUrl, context), remoteUrl),
+      onLoginWithToken: (remoteUrl: string, token: string, tokenType: string, authUrl?: string) =>
+        runAuthAction((context) => loginAuthWithToken(remoteUrl, token, tokenType, authUrl, context), remoteUrl),
+      onLogout: (identity: LoreAuthIdentity) => {
+        if (
+          !confirmLocalized(
+            t('confirm.logoutAuthIdentity', {
+              user: identity.userId,
+              url: identity.authUrl
+            })
+          )
+        ) {
+          return Promise.resolve(false)
+        }
+        return runAuthAction(
+          (context) => logoutAuthIdentity(identity.authUrl, identity.userId, context),
+          undefined,
+          true
+        )
+      },
+      onClear: () => {
+        if (!confirmLocalized(t('confirm.clearAuthIdentities'))) return Promise.resolve(false)
+        return runAuthAction((context) => clearAuthIdentities(context))
+      }
+    }),
+    [
+      activeSnapshot,
+      applicationMode,
+      authAccountBindings,
+      authActionsPending,
+      authStateVersion,
+      busyAction,
+      notify,
+      onAuthAccountBindingsChange,
+      onAuthStateChange,
+      repositorySnapshots,
+      runAuthAction
+    ]
+  )
+
   const dialogProps = useMemo<RepositoryToolsDialogProps | null>(() => {
-    if (!tab || (!activeSnapshot && tab !== 'accounts')) return null
-    const ownsResources = toolSession?.repositoryPath === (activeSnapshot?.repository.path ?? '')
-    const repository = activeSnapshot?.repository ?? {
-      id: 'device-accounts',
-      name: t('accounts'),
-      branch: t('noWorkspaceOpen'),
-      revision: '',
-      path: '',
-      ahead: 0,
-      behind: 0,
-      online: false,
-      remoteState: 'local',
-      color: '#78a4ff',
-      conflictCount: 0,
-      unresolvedConflictCount: 0
-    }
+    if (!tab || !activeSnapshot) return null
+    const repository = activeSnapshot.repository
+    const ownsResources = toolSession?.repositoryPath === repository.path
     return {
       tab,
       repository,
@@ -1281,65 +1361,10 @@ export function useRepositoryToolsController({
         locateRevision(revision)
         close()
       },
-      onListAuthIdentities: () => listAuthIdentities(),
-      authStateVersion,
-      accountRepositories: repositorySnapshots.map((snapshot) => snapshot.repository),
       authAccountBindings,
-      onSetAuthAccountBinding: async (targetRepository, identity) => {
-        return withOperationRequest(createOperationContext(targetRepository.path), async (operationContext) => {
-          try {
-            setAuthActionsPending((count) => count + 1)
-            await setRepositoryAuthAccountBinding(
-              targetRepository.path,
-              identity?.userId,
-              identity?.authUrl,
-              operationContext
-            )
-            const nextBindings = authAccountBindings.filter(
-              (binding) => repositoryPathKey(binding.repositoryPath) !== repositoryPathKey(targetRepository.path)
-            )
-            if (identity) {
-              nextBindings.push({
-                repositoryPath: targetRepository.path,
-                authUrl: identity.authUrl,
-                userId: identity.userId
-              })
-            }
-            onAuthAccountBindingsChange(nextBindings)
-            await onAuthStateChange(targetRepository.serverUrl ?? targetRepository.remoteUrl, operationContext)
-            return true
-          } catch (error) {
-            notify(t('unableToUpdateRepositoryAccount'), readErrorMessage(error), 'warning')
-            return false
-          } finally {
-            setAuthActionsPending((count) => count - 1)
-          }
-        })
-      },
-      onLoginAuthInteractive: (remoteUrl) =>
-        runAuthAction((context) => loginAuthInteractive(remoteUrl, context), remoteUrl),
-      onLoginAuthWithToken: (remoteUrl, token, tokenType, authUrl) =>
-        runAuthAction((context) => loginAuthWithToken(remoteUrl, token, tokenType, authUrl, context), remoteUrl),
-      onLogoutAuthIdentity: (identity) => {
-        if (
-          !confirmLocalized(
-            t('confirm.logoutAuthIdentity', {
-              user: identity.userId,
-              url: identity.authUrl
-            })
-          )
-        ) {
-          return Promise.resolve(false)
-        }
-        return runAuthAction(
-          (context) => logoutAuthIdentity(identity.authUrl, identity.userId, context),
-          undefined,
-          true
-        )
-      },
-      onClearAuthIdentities: () => {
-        if (!confirmLocalized(t('confirm.clearAuthIdentities'))) return Promise.resolve(false)
-        return runAuthAction((context) => clearAuthIdentities(context))
+      onOpenAccounts: () => {
+        close()
+        openAccounts()
       },
       onLoadMetadata: (scope, target, revision) => loadMetadata(repository.path, scope, target, revision),
       onVerifyPath: async (path, heal) => {
@@ -1406,8 +1431,8 @@ export function useRepositoryToolsController({
       onClose: close
     }
   }, [
+    openAccounts,
     activeSnapshot,
-    authStateVersion,
     authAccountBindings,
     addActiveLayer,
     addActiveLink,
@@ -1429,9 +1454,6 @@ export function useRepositoryToolsController({
     loading,
     locateRevision,
     loadActiveLinkInfo,
-    notify,
-    onAuthAccountBindingsChange,
-    onAuthStateChange,
     open,
     previewActiveRepositoryView,
     publishActiveRepository,
@@ -1445,8 +1467,6 @@ export function useRepositoryToolsController({
     resetActiveBranchLatest,
     restoreActiveRevision,
     repositoryView,
-    repositorySnapshots,
-    runAuthAction,
     runRepositoryMutation,
     saveRepositoryConfiguration,
     setActiveBranchProtected,
@@ -1457,6 +1477,7 @@ export function useRepositoryToolsController({
 
   return {
     dialogProps,
+    accountsPanelProps,
     fileLocks,
     fileLockState,
     open,

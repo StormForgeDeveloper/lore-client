@@ -230,6 +230,13 @@ function localizeCommandError(error: Partial<LoreCommandError>, command: string)
   if (error.code === 'invalid_lore_node_name') {
     return t('loreErrorInvalidNodeName')
   }
+  if (error.code === 'ignore_read_failed') return t('ignoreReadFailed')
+  if (error.code === 'ignore_write_failed') return t('ignoreWriteFailed')
+  if (error.code === 'ignore_path_unrepresentable') return t('ignorePathUnrepresentable')
+  if (error.code === 'ignore_extension_missing') return t('ignoreExtensionMissing')
+  if (error.code === 'workspace_text_read_failed') return t('workspaceTextReadFailed')
+  if (error.code === 'workspace_preview_read_failed') return t('workspacePreviewReadFailed')
+  if (error.code === 'storage_payload_invalid') return t('storagePayloadInvalid')
   if (error.code === 'invalid_repository_relative_path') {
     return t('invalidRepositoryRelativePath')
   }
@@ -257,6 +264,10 @@ function localizeCommandError(error: Partial<LoreCommandError>, command: string)
   if (error.code === 'conflict_paths_required') {
     return t('selectConflictFilesToContinue')
   }
+  if (error.code === 'workspace_directory_missing') return t('workspaceDirectoryMissing')
+  if (error.code === 'workspace_directory_outside_repository') return t('workspaceDirectoryOutside')
+  if (error.code === 'workspace_directory_unavailable' || error.code === 'workspace_directory_read_failed')
+    return t('unableToReadDirectory')
   if (error.code === 'workspace_text_unavailable') {
     return t('workspaceTextUnavailable')
   }

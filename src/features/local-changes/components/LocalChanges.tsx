@@ -47,6 +47,7 @@ import {
   clampStageSplitRatio,
   resolveSelectedChangeFiles,
   selectChangeFile,
+  selectChangeContext,
   type ChangeTreeRow,
   type ChangeViewMode
 } from '../../../shared/lib'
@@ -81,6 +82,7 @@ interface LocalChangesProps {
   /** 浏览器演示模式只能查看入口与说明，不得伪造 Lore 锁写入。 */
   lockAvailable?: boolean
   conflictSession: ConflictSession | null
+  conflictDetected?: boolean
   selectedIds: string[]
   busy: boolean
   refreshing: boolean
@@ -487,6 +489,7 @@ export function LocalChanges({
   fileLockState = 'unavailable',
   lockAvailable = false,
   conflictSession,
+  conflictDetected = false,
   selectedIds,
   busy,
   refreshing,
@@ -531,7 +534,9 @@ export function LocalChanges({
   const [collapsedDirectories, setCollapsedDirectories] =
     useState<Record<'unstaged' | 'staged', Set<string>>>(savedCollapsedDirectories)
   const [stageSplit, setStageSplit] = useState(preferences.localChangesStageSplit)
-  const [menu, setMenu] = useState<ChangeMenuRequest | null>(null)
+  const [menu, setMenu] = useState<(ChangeMenuRequest & { snapshotFiles: ChangeFile[] }) | null>(null)
+  // 新快照里的同一路径可能已被删除、重新创建或移入另一分区。旧菜单不能继续提交过期 DTO。
+  if (menu && menu.snapshotFiles !== files) setMenu(null)
   const anchorRef = useRef<string | null>(null)
   const panelRef = useRef<HTMLElement>(null)
   const listsRef = useRef<HTMLDivElement>(null)
@@ -617,23 +622,40 @@ export function LocalChanges({
   }, [files, query])
 
   // 未暂存优先，与 Fork 的工作区顺序一致，也决定 Shift 范围与全选的稳定顺序。
-  const unstagedFiles = visibleFiles.filter((file) => !file.staged)
-  const stagedFiles = visibleFiles.filter((file) => file.staged)
-  const allUnstagedFiles = files.filter((file) => !file.staged)
-  const allStagedFiles = files.filter((file) => file.staged)
-  const unstagedRows = useMemo(
-    () => buildChangeTreeRows(unstagedFiles, collapsedDirectories.unstaged, 'unstaged'),
-    [collapsedDirectories, unstagedFiles]
+  const allUnstagedFiles = useMemo(() => files.filter((file) => !file.staged), [files])
+  const allStagedFiles = useMemo(() => files.filter((file) => file.staged), [files])
+  const unstagedFiles = useMemo(
+    () => (visibleFiles === files ? allUnstagedFiles : visibleFiles.filter((file) => !file.staged)),
+    [files, visibleFiles, allUnstagedFiles]
   )
-  const stagedRows = useMemo(
-    () => buildChangeTreeRows(stagedFiles, collapsedDirectories.staged, 'staged'),
-    [collapsedDirectories, stagedFiles]
+  const stagedFiles = useMemo(
+    () => (visibleFiles === files ? allStagedFiles : visibleFiles.filter((file) => file.staged)),
+    [files, visibleFiles, allStagedFiles]
   )
   const allUnstagedTreeRows = useMemo(
     () => buildChangeTreeRows(allUnstagedFiles, new Set(), 'unstaged'),
     [allUnstagedFiles]
   )
   const allStagedTreeRows = useMemo(() => buildChangeTreeRows(allStagedFiles, new Set(), 'staged'), [allStagedFiles])
+  // 默认未筛选、未折叠时直接复用选区所需的完整树。平铺模式无需构建第二棵可见树。
+  const unstagedRows = useMemo(
+    () =>
+      unstagedViewMode === 'flat'
+        ? []
+        : unstagedFiles === allUnstagedFiles && !collapsedDirectories.unstaged.size
+          ? allUnstagedTreeRows
+          : buildChangeTreeRows(unstagedFiles, collapsedDirectories.unstaged, 'unstaged'),
+    [unstagedViewMode, unstagedFiles, allUnstagedFiles, collapsedDirectories.unstaged, allUnstagedTreeRows]
+  )
+  const stagedRows = useMemo(
+    () =>
+      stagedViewMode === 'flat'
+        ? []
+        : stagedFiles === allStagedFiles && !collapsedDirectories.staged.size
+          ? allStagedTreeRows
+          : buildChangeTreeRows(stagedFiles, collapsedDirectories.staged, 'staged'),
+    [stagedViewMode, stagedFiles, allStagedFiles, collapsedDirectories.staged, allStagedTreeRows]
+  )
   const allTreeRows = useMemo(
     () => [...allUnstagedTreeRows, ...allStagedTreeRows],
     [allStagedTreeRows, allUnstagedTreeRows]
@@ -654,7 +676,7 @@ export function LocalChanges({
   const conflictFiles = files.filter((file) => file.conflict)
   const selectedConflictFiles = selectedFiles.filter((file) => file.conflict)
   const unresolvedConflictFiles = conflictFiles.filter((file) => file.conflictUnresolved)
-  const conflictActive = Boolean(conflictSession || conflictFiles.length > 0)
+  const conflictActive = Boolean(conflictDetected || conflictSession || conflictFiles.length > 0)
   // 冲突会话要一直保留到 Revision 创建成功，但未解决数归零后必须开放唯一合法的收尾写操作。
   const conflictReadyToCommit = Boolean(
     conflictSession &&
@@ -689,7 +711,7 @@ export function LocalChanges({
     conflictReadyToCommit && !messageOverridden && !message.trim() ? defaultConflictRevisionMessage : message
   const canCreateRevision =
     (!conflictActive || conflictReadyToCommit) &&
-    (files.some((file) => file.staged) || (conflictReadyToCommit && conflictSession?.kind === 'merge')) &&
+    (allStagedFiles.length > 0 || (conflictReadyToCommit && conflictSession?.kind === 'merge')) &&
     Boolean(effectiveRevisionMessage.trim()) &&
     Boolean(effectiveCommitIdentity)
   const refreshLabel = refreshing
@@ -705,11 +727,12 @@ export function LocalChanges({
     if (mode === 'flat' && selectedIds.some((id) => id.startsWith(directoryPrefix))) {
       // 平铺视图没有目录行；转换为等价文件对象后，操作范围仍然可见且可继续编辑。
       // 只转换该分区的目录，另一分区的选区保持原样。
+      const rowsById = new Map(allTreeRows.map((row) => [row.id, row]))
       const objectIds = [
         ...new Set(
           selectedIds.flatMap((id) => {
             if (!id.startsWith(directoryPrefix)) return [id]
-            const row = allTreeRows.find((candidate) => candidate.id === id)
+            const row = rowsById.get(id)
             return row ? row.descendantIds.map(changeFileObjectId) : []
           })
         )
@@ -765,11 +788,12 @@ export function LocalChanges({
     event.preventDefault()
     const targetAlreadySelected = selectedSet.has(targetObjectId)
     const contextFiles = targetAlreadySelected && selectedFiles.length > 0 ? selectedFiles : targetFiles
-    if (!targetAlreadySelected) {
-      anchorRef.current = targetObjectId
-      onSelectionChange([targetObjectId], targetObjectId)
-    }
+    // 右击非主要项时保留批量集合，同时让右侧 Diff、Shift 锚点和菜单共同指向右击对象。
+    const selection = selectChangeContext(selectedIds, targetObjectId)
+    anchorRef.current = selection.anchorId
+    onSelectionChange(selection.selectedIds, selection.primaryId)
     setMenu({
+      snapshotFiles: files,
       files: contextFiles,
       primary,
       x: event.clientX,
@@ -788,7 +812,7 @@ export function LocalChanges({
       onSelectionChange(orderedIds, orderedIds[0] ?? null)
       return
     }
-    if (event.key === 'Delete' && selectedFiles.length > 0 && !conflictActive) {
+    if (event.key === 'Delete' && selectedFiles.length > 0 && !busy && !conflictActive) {
       event.preventDefault()
       onDiscardFiles(selectedFiles)
     }
@@ -918,15 +942,6 @@ export function LocalChanges({
       onKeyDown={handleListKeyDown}
     >
       <header className="local-changes__header">
-        <div className="local-changes__title">
-          <span className="panel-header__eyebrow">{t('workspaceChanges')}</span>
-          <strong>{t('localChanges')}</strong>
-          <span>
-            {selectedIds.length > 0
-              ? t('status.filesSelected', { count: files.length, selectedCount: selectedIds.length })
-              : t('status.fileCount', { count: files.length })}
-          </span>
-        </div>
         <label className="inline-search composite-input">
           <Search size={13} />
           <input
@@ -937,6 +952,11 @@ export function LocalChanges({
           />
         </label>
         <div className="local-changes__tools">
+          {selectedIds.length > 1 && (
+            <span className="local-changes__selection" role="status">
+              {t('status.selectedObjectCount', { count: selectedIds.length })}
+            </span>
+          )}
           <IconButton
             className="local-changes__refresh"
             icon={refreshing ? <LoaderCircle className="is-spinning" size={14} /> : <RefreshCw size={14} />}
@@ -958,23 +978,6 @@ export function LocalChanges({
         </div>
       </header>
 
-      <div className="local-changes__summary">
-        <span>
-          <i className={conflictReadyToCommit ? 'is-ready' : conflictActive ? 'is-conflict' : 'is-clean'} />
-          {conflictReadyToCommit
-            ? t('conflictsResolvedReadyToCreateRevision')
-            : conflictActive
-              ? t('conflictResolution')
-              : t('workspaceIsClean')}
-        </span>
-        <span>
-          <b>{unstagedFiles.length}</b> {t('unstaged')}
-        </span>
-        <span>
-          <b>{stagedFiles.length}</b> {t('staged')}
-        </span>
-      </div>
-
       <ConflictResolutionPanel
         session={conflictSession}
         readyToCommit={conflictReadyToCommit}
@@ -994,7 +997,10 @@ export function LocalChanges({
       >
         <div className="change-list-section">
           <div className="change-group-toolbar">
-            <span>{t('unstaged')}</span>
+            <span className="change-group-toolbar__label">
+              {t('unstaged')}
+              <b>{unstagedFiles.length}</b>
+            </span>
             <div className="change-group-toolbar__actions">
               <ChangeViewSwitch
                 viewMode={unstagedViewMode}
@@ -1003,7 +1009,7 @@ export function LocalChanges({
                 onExpandAll={() => setSectionCollapsedDirectories('unstaged', new Set())}
                 onCollapseAll={() => setSectionCollapsedDirectories('unstaged', new Set(allDirectoryPaths.unstaged))}
               />
-              <button type="button" disabled={conflictActive} onClick={() => onStageAll(true)}>
+              <button type="button" disabled={busy || conflictActive} onClick={() => onStageAll(true)}>
                 {t('stageAll')}
               </button>
             </div>
@@ -1015,7 +1021,7 @@ export function LocalChanges({
             viewMode={unstagedViewMode}
             selectedIds={selectedSet}
             actionLabel={t('stage')}
-            stageDisabled={conflictActive}
+            stageDisabled={busy || conflictActive}
             lockByPath={lockByPath}
             onToggleDirectory={(path) => toggleDirectory('unstaged', path)}
             onObjectPointer={selectObject}
@@ -1042,7 +1048,10 @@ export function LocalChanges({
         />
         <div className="change-list-section">
           <div className="change-group-toolbar">
-            <span>{t('staged')}</span>
+            <span className="change-group-toolbar__label">
+              {t('staged')}
+              <b>{stagedFiles.length}</b>
+            </span>
             <div className="change-group-toolbar__actions">
               <ChangeViewSwitch
                 viewMode={stagedViewMode}
@@ -1051,7 +1060,7 @@ export function LocalChanges({
                 onExpandAll={() => setSectionCollapsedDirectories('staged', new Set())}
                 onCollapseAll={() => setSectionCollapsedDirectories('staged', new Set(allDirectoryPaths.staged))}
               />
-              <button type="button" disabled={conflictActive} onClick={() => onStageAll(false)}>
+              <button type="button" disabled={busy || conflictActive} onClick={() => onStageAll(false)}>
                 {t('cancelAll')}
               </button>
             </div>
@@ -1063,7 +1072,7 @@ export function LocalChanges({
             viewMode={stagedViewMode}
             selectedIds={selectedSet}
             actionLabel={t('unstage')}
-            stageDisabled={conflictActive}
+            stageDisabled={busy || conflictActive}
             lockByPath={lockByPath}
             onToggleDirectory={(path) => toggleDirectory('staged', path)}
             onObjectPointer={selectObject}
@@ -1087,7 +1096,7 @@ export function LocalChanges({
         <div className="revision-composer__label">
           <span>
             <strong>{t('createRevision')}</strong>
-            <small>{t('status.stagedFileCount', { count: files.filter((file) => file.staged).length })}</small>
+            <small>{t('status.stagedFileCount', { count: allStagedFiles.length })}</small>
           </span>
         </div>
         <div className="revision-composer__input">
@@ -1157,7 +1166,7 @@ export function LocalChanges({
           fileLocks={fileLocks}
           fileLockState={fileLockState}
           lockAvailable={lockAvailable}
-          mutationDisabled={conflictActive}
+          mutationDisabled={busy || conflictActive}
           externalDiffTools={externalDiffTools}
           externalMergeTools={externalMergeTools}
           onClose={() => setMenu(null)}
